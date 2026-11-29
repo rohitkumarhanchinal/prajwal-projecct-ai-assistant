@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111d">
+  <title>JARVIS · Personal Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="/"><span class="brand-mark">J</span><span>JARVIS<small>PERSONAL INTELLIGENCE</small></span></a>
+      <button id="new-chat" class="new-chat"><span>＋</span> New conversation</button>
+      <div class="section-label">YOUR SPACE</div>
+      <nav class="nav-item active"><span>◉</span> Assistant <b class="live-dot"></b></nav>
+      <div class="section-label history-label">RECENT CONVERSATIONS</div>
+      <div id="history" class="history"></div>
+      <div class="sidebar-bottom"><div class="profile-orb">R</div><div><strong>Local workspace</strong><small>Private · on this device</small></div><span class="more">•••</span></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div class="breadcrumb">WORKSPACE <span>/</span> <strong>ASSISTANT</strong></div><div class="status"><i></i> SYSTEM ONLINE <span class="divider">|</span> <b id="mode-label">DEMO MODE</b></div></header>
+      <section class="content">
+        <div class="welcome" id="welcome">
+          <div class="eyebrow"><span></span> PERSONAL AI · JARVIS ASSISTANT</div>
+          <h1>Good to have you<br>back<span>.</span></h1>
+          <p>Your personal assistant workspace is ready.<br>Start a conversation to begin.</p>
+          <div class="suggestions">
+            <button class="suggestion" data-prompt="What can you help me with?"><span>✳</span><b>What can you do?</b><small>Explore JARVIS capabilities</small><i>↗</i></button>
+            <button class="suggestion" data-prompt="Help me plan my engineering project"><span>▤</span><b>Plan my project</b><small>Turn an idea into clear steps</small><i>↗</i></button>
+            <button class="suggestion" data-prompt="Tell me a quick interesting fact"><span>⌁</span><b>Inspire me</b><small>A thought to get started</small><i>↗</i></button>
+          </div>
+        </div>
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <div class="composer-wrap"><div class="tool-row"><button class="tool-chip" data-tool="search">⌕ <span>Search</span></button><button class="tool-chip" data-tool="weather">☼ <span>Weather</span></button><button class="tool-chip" data-tool="calculator">＋ <span>Calculate</span></button><button class="tool-chip" data-tool="open_app">▣ <span>Open app</span></button><button class="tool-chip" data-tool="remember">♡ <span>Remember</span></button><button class="tool-chip" id="recall-button">▤ <span>Memories</span></button><button class="tool-chip" id="voice-button">◉ <span>Voice</span></button><button class="tool-chip" id="speak-button">♫ <span>Speak: off</span></button></div><form id="composer" class="composer"><textarea id="prompt" rows="1" placeholder="Message JARVIS…" aria-label="Message JARVIS"></textarea><div class="composer-tools"><div class="composer-hint"><span>↵</span> to send</div><button class="send" aria-label="Send message" type="submit">↑</button></div></form><div id="mode-note" class="disclaimer">Demo mode · messages are saved in local chat history.</div></div>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
