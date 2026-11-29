@@ -34,6 +34,12 @@ Windows 10/11 and Python 3.10+ are recommended.
 
 4. Open <http://127.0.0.1:5000>. The page will say **DEMO MODE** until n8n is configured. Press `Ctrl+C` in PowerShell to stop the app.
 
+### Deploy the full app on Render
+
+This repository includes a `render.yaml` Blueprint for the Flask app. In Render, choose **New → Blueprint**, connect this GitHub repository, then create the service from the Blueprint. Render builds the Python app, starts it with Gunicorn, and checks `/api/health`. The generated `onrender.com` address serves both the dashboard and its API. Netlify can host the static dashboard files but cannot run this Flask backend, so it cannot host the complete app by itself.
+
+The Blueprint uses `/tmp/jarvis.db`; chat and memory data on a free service can disappear when the service restarts or redeploys. Keep durable user data in a managed database before relying on it long term.
+
 Use the toolbar under the chat box for Search, Weather, Calculate, Open app, and Remember. Calculator and Notepad are the only apps the backend will launch. Saved memories are stored in the same local SQLite database as chats. The Voice button transcribes a spoken message; Speak toggles spoken assistant replies.
 
 ## Part B — Build the n8n workflow
