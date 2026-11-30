@@ -1,110 +1,167 @@
-# JARVIS — Personal AI Assistant
+# JARVIS — Personal AI Assistant (Netlify Web Edition)
 
-JARVIS is a local-first assistant dashboard with a Flask backend and SQLite history. It includes chat (demo replies by default, optional n8n/Gemini AI), browser speech input and spoken replies, web search, current weather, a safe calculator, saved memories, and an allowlist for opening Windows Calculator and Notepad. Search and weather need an internet connection. Speech recognition and speech synthesis depend on browser support; microphone access generally requires localhost or HTTPS. AI generated answers require the optional n8n workflow below.
+An intelligent, futuristic personal AI assistant web application built for live deployment on **Netlify**. Designed to be shared with friends with zero server management, complete per-user privacy, speech input, text-to-speech, web search, weather, and a safe calculator.
 
-## Cost and privacy
+---
 
-- Running this app locally: ₹0 hosting cost.
-- Flask and SQLite: free/open-source.
-- n8n: self-hosting the community edition can avoid a hosted subscription, but needs a computer/server that stays on. n8n Cloud is a separate paid service.
-- Gemini API: Google currently lists a free tier for some models, with quotas and availability that can change. Free-tier data may be used to improve Google products; don't send sensitive personal data. Check the [official Gemini API pricing page](https://ai.google.dev/gemini-api/docs/pricing) before selecting a model. This project does not enable billing or use a paid model automatically.
-- n8n or Gemini usage is not activated until you configure credentials and the webhook.
+## 🌟 Key Features
 
-## Part A — Run the JARVIS web app
+| Feature | Web Support | Implementation Details |
+| :--- | :---: | :--- |
+| **AI Chat** | ✅ Active | Powered by Google Gemini (or n8n) via serverless Netlify Functions. Secret keys are never exposed to clients. |
+| **User Authentication** | ✅ Active | Multi-user accounts with cryptographically salted passwords (`scrypt`) and signed JWT session tokens. |
+| **Private Chat & Memories** | ✅ Active | Strict access control ensures each user sees and modifies **only their own** conversations and memories. |
+| **Voice Assistant** | ✅ Active | Browser Web Speech Recognition converts spoken queries to text. |
+| **Text-to-Speech** | ✅ Active | Browser Speech Synthesis articulates assistant replies vocally (with an on/off toggle). |
+| **Web Search** | ✅ Active | Real-time web topic lookup and reference search via server-side API proxy. |
+| **Live Weather** | ✅ Active | Current temperature, humidity, wind speed, and conditions worldwide via Open-Meteo. |
+| **Safe Calculator** | ✅ Active | Server-side mathematical AST parser evaluating expressions safely without `eval()`. |
+| **Desktop App Launcher** | 🛡️ Disabled in Web | Web browsers run inside a secure sandbox that cannot spawn local `.exe` files on visitors' devices. |
+| **Futuristic Dashboard** | ✅ Active | Dark HUD interface with responsive controls, typing indicators, and mobile support. |
 
-Windows 10/11 and Python 3.10+ are recommended.
+---
 
-1. Open PowerShell in this project folder.
-2. Create and activate a Python environment:
+## 🏗️ Architecture Overview
 
-   ```powershell
-   py -3 -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   ```
+The project was migrated from a single-machine Python/Flask/local-SQLite setup into a modern, cloud-native **JAMstack** application tailored for Netlify:
 
-   If PowerShell blocks activation, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in that terminal, then activate again.
-
-3. Install Flask and start the server:
-
-   ```powershell
-   python -m pip install --upgrade pip
-   pip install -r requirements.txt
-   python app.py
-   ```
-
-4. Open <http://127.0.0.1:5000>. The page will say **DEMO MODE** until n8n is configured. Press `Ctrl+C` in PowerShell to stop the app.
-
-### Deploy the full app on Render
-
-This repository includes a `render.yaml` Blueprint for the Flask app. In Render, choose **New → Blueprint**, connect this GitHub repository, then create the service from the Blueprint. Render builds the Python app, starts it with Gunicorn, and checks `/api/health`. The generated `onrender.com` address serves both the dashboard and its API. Netlify can host the static dashboard files but cannot run this Flask backend, so it cannot host the complete app by itself.
-
-The Blueprint uses `/tmp/jarvis.db`; chat and memory data on a free service can disappear when the service restarts or redeploys. Keep durable user data in a managed database before relying on it long term.
-
-Use the toolbar under the chat box for Search, Weather, Calculate, Open app, and Remember. Calculator and Notepad are the only apps the backend will launch. Saved memories are stored in the same local SQLite database as chats. The Voice button transcribes a spoken message; Speak toggles spoken assistant replies.
-
-## Part B — Build the n8n workflow
-
-Create a workflow with this shape:
-
-```text
-Webhook (POST) → Basic LLM Chain → Respond to Webhook
-                         ↑
-                Google Gemini Chat Model
+```
+prajwal/
+├── public/                     # Static frontend published by Netlify
+│   ├── index.html              # Responsive HUD dashboard & auth modals
+│   ├── styles.css              # Dark theme styling, animations, mobile CSS
+│   └── app.js                  # Frontend client, voice API, state manager
+├── netlify/
+│   └── functions/              # Serverless backend functions (Node.js)
+│       ├── api.js              # Consolidated API router (/api/*)
+│       ├── health.js           # Status & AI configuration diagnostics
+│       ├── auth.js             # User registration, login, and session checks
+│       ├── tools.js            # Calculator, weather, search, and app notice
+│       ├── chat.js             # Message processing & AI orchestration
+│       └── lib/
+│           ├── auth.js         # Salted scrypt password hashing & JWT handling
+│           ├── db.js           # Multi-backend data store (Netlify Blobs / Local)
+│           ├── ai.js           # Google Gemini & n8n client with input validation
+│           └── tools.js        # Safe arithmetic parser, weather, & search fetcher
+├── scripts/
+│   └── build.js                # Build script for asset synchronization
+├── tests/                      # Automated test suite (node:test)
+│   ├── auth.test.js            # Cryptography & token verification tests
+│   ├── access.test.js          # Multi-user data isolation tests
+│   ├── validation.test.js      # Input limits & payload validation tests
+│   ├── tools.test.js           # Safe calculator & open app policy tests
+│   └── ai.test.js              # AI setup mode & prompt formatting tests
+├── netlify.toml                # Netlify build configuration & rewrite rules
+├── server.js                   # Zero-dependency local development server
+├── package.json                # Project dependencies and scripts
+└── .env.example                # Reference environment variables
 ```
 
-1. In n8n, create a **Webhook** node. Set method to `POST`, choose a path such as `jarvis-chat`, and configure it to respond using a **Respond to Webhook** node. Save the workflow.
-2. Add a **Basic LLM Chain** node. Set its prompt to the incoming chat text. The webhook body contains `chatInput`, `message`, `conversationId`, and recent `history`. In n8n expressions, the webhook data may be under `$json.body`; use the input picker to select `body.chatInput` (or `chatInput` if your node exposes the body fields directly).
-3. Add a **Google Gemini Chat Model** node to the chain's model input. Create/select Google Gemini credentials using a key from Google AI Studio. Keep this key in n8n credentials; never paste it into `static/app.js` or `index.html`.
-4. Connect the chain output to **Respond to Webhook**. Return a JSON object with a string field called `output`, for example:
+---
 
-   ```json
-   { "output": "The generated reply text" }
+## 🚀 How to Deploy on Netlify
+
+### Step 1: Push Code to GitHub
+1. Create a new repository on your GitHub account (e.g. `jarvis-ai-assistant`).
+2. In your terminal, initialize and push this project folder:
+   ```bash
+   git init
+   git add .
+   git commit -m "Deploy JARVIS on Netlify"
+   git branch -M main
+   git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
+   git push -u origin main
    ```
 
-   Use the chain's output field from the n8n input picker when setting the response body. JARVIS also accepts `response`, `text`, `answer`, or `message` for convenience.
-5. Activate the workflow. Copy its **Production URL** (not the Test URL). Test it from n8n first; it should accept JSON with a `chatInput` field and return the reply object.
+### Step 2: Connect Repository in Netlify
+1. Log in to [Netlify](https://app.netlify.com/).
+2. Click **"Add new site"** → **"Import an existing project"**.
+3. Select **GitHub** and authorize access to your repository.
+4. Netlify will automatically detect settings from `netlify.toml`:
+   - **Build command:** `npm run build`
+   - **Publish directory:** `public`
+   - **Functions directory:** `netlify/functions`
+5. Click **"Deploy site"**.
 
-Node labels and expression paths can differ slightly across n8n releases. Use the Webhook node's input picker to confirm whether fields appear under `body`.
+### Step 3: Configure Environment Variables
+To enable full Google Gemini AI responses:
+1. In your Netlify dashboard, go to **Site configuration → Environment variables**.
+2. Click **"Add a variable"** and configure:
+   - `GEMINI_API_KEY`: Your API key from [Google AI Studio](https://aistudio.google.com/) *(Free tier available)*.
+   - `JWT_SECRET`: A long random secret string (e.g. 32 characters) for signing user session tokens.
+   - *(Optional)* `GEMINI_MODEL`: `gemini-2.5-flash` *(default)* or `gemini-1.5-flash`.
+3. Go to the **Deploys** tab and click **"Trigger deploy" → "Clear cache and deploy site"**.
 
-## Part C — Connect the app to n8n
+Once deployed, your live `*.netlify.app` URL is ready to share with friends!
 
-Stop Flask with `Ctrl+C`, then set the webhook URL in the same PowerShell window and restart:
+---
 
-```powershell
-$env:N8N_WEBHOOK_URL = "PASTE_YOUR_N8N_PRODUCTION_WEBHOOK_URL"
-python app.py
+## 🔑 Environment Variables Reference
+
+| Variable Name | Required | Default | Description |
+| :--- | :---: | :---: | :--- |
+| `GEMINI_API_KEY` | Recommended | None | Google AI Studio API key for real-time model answers. |
+| `GEMINI_MODEL` | Optional | `gemini-2.5-flash` | Gemini model name. Automatically falls back to `gemini-1.5-flash` if unavailable. |
+| `JWT_SECRET` | Recommended | Auto-generated dev secret | Secret string used to sign HMAC-SHA256 user authentication tokens. |
+| `N8N_WEBHOOK_URL` | Optional | None | URL of an external n8n workflow if you prefer routing AI via n8n. |
+| `N8N_WEBHOOK_SECRET` | Optional | None | Shared secret token passed in `X-Jarvis-Token` header. |
+| `PORT` | Optional | `5000` | Port used when running local development server (`server.js`). |
+
+---
+
+## 🔒 Privacy, Authentication & Database Persistence
+
+### 1. Cryptographic Security
+- Passwords are **never** stored in plain text.
+- Passwords are salted with a 16-byte cryptographically random salt and hashed using Node's native `scryptSync` with timing-safe comparison to prevent timing attacks.
+- User sessions are authenticated with signed JWT tokens (`Authorization: Bearer <token>`).
+
+### 2. Multi-User Data Isolation
+- Every conversation, message, and memory record is stamped with the authenticated user's ID.
+- Access control logic rejects any attempt by User A to read or delete User B's conversations or memories.
+- Visitors who prefer not to create an account can use **Guest Mode**, which operates locally without sharing data with other users.
+
+### 3. Serverless Storage Backend
+- **On Netlify:** Uses `@netlify/blobs` serverless key-value storage. It initializes automatically on your Netlify site with zero external database configuration.
+- **In Local Development:** Automatically persists to `.data/jarvis-db.json`.
+
+---
+
+## 🛡️ Web vs. Desktop Feature Matrix
+
+| Feature | Browser / Web Deployment | Local Desktop App |
+| :--- | :--- | :--- |
+| **Local App Execution** (`calc.exe`, `notepad.exe`) | **Disabled with clear notice:** Web browsers run in a secure sandbox preventing code execution on client machines. | **Enabled:** Python subprocesses can spawn permitted desktop applications. |
+| **Microphone Input** | **Requires HTTPS or localhost:** Modern browsers mandate secure contexts for `SpeechRecognition`. Netlify provides HTTPS by default. | **Native OS Access:** Directly accesses input audio devices. |
+| **Spoken Replies (TTS)** | Supported in all modern browsers (`window.speechSynthesis`). | Supported via browser or native OS speech synthesis (`pyttsx3`). |
+
+---
+
+## 💻 Local Development & Testing
+
+You can run and test JARVIS locally using the included zero-dependency dev server:
+
+### Run the Dev Server
+```bash
+npm start
 ```
+Open **[http://localhost:5000](http://localhost:5000)** in your browser.
 
-The dashboard should show **N8N · GEMINI**. The Flask server calls n8n; the browser does not call the webhook directly. The endpoint is not exposed in frontend source. For a public deployment, add authentication/rate limits and configure HTTPS.
-
-Optional shared secret: set `$env:N8N_WEBHOOK_SECRET = "your-long-random-value"` before running the app, and configure the n8n workflow to reject requests whose `X-Jarvis-Token` header does not match. Do not share a real secret in screenshots or commit it to Git.
-
-To return to demo mode, stop Flask and run `Remove-Item Env:N8N_WEBHOOK_URL` in PowerShell, then restart.
-
-## Try the complete flow
-
-1. Send a message in JARVIS.
-2. Confirm an execution appears in n8n.
-3. Confirm Gemini's reply appears in the JARVIS chat.
-4. Refresh JARVIS; the conversation should still appear in Recent Conversations.
-5. Open <http://127.0.0.1:5000/api/health>; it reports `assistant_mode` as `n8n` or `demo`.
-
-SQLite stores the chat database in `instance/jarvis.db`. The app sends the current message, a conversation ID, and up to 12 recent turns to n8n so the workflow can provide context. It binds to `127.0.0.1` by default and is intended for local development/demo use.
-
-## Files
-
-```text
-app.py                 Flask routes, SQLite history, n8n webhook proxy
-static/index.html      JARVIS dashboard markup
-static/styles.css      Responsive dark interface
-static/app.js          Chat, history, and mode indicator
-requirements.txt       Python dependency list
-.env.example           Optional configuration reference
-instance/jarvis.db     Created at runtime; local chat history
+### Run Automated Tests
+```bash
+npm test
 ```
+Executes all 25 unit and integration tests across authentication, access control, input validation, tool calculations, and AI fallbacks.
 
-## Current capabilities and next steps
+---
 
-1. **Ready:** dashboard, local conversations and memories, browser voice, search, weather, calculator, and allowlisted app launching.
-2. **Configure AI:** connect an n8n workflow and Gemini credentials using the instructions above.
-3. **Optional next step:** package the web UI as a Windows desktop app and add authentication before any network-facing deployment.
+## ❓ Troubleshooting
+
+1. **"JARVIS is running in Setup Mode" banner in top bar:**
+   - **Reason:** `GEMINI_API_KEY` has not been set yet.
+   - **Fix:** Add `GEMINI_API_KEY` in Netlify **Site configuration → Environment variables**, then redeploy.
+2. **Microphone button does nothing or reports error:**
+   - **Reason:** Microphone permission was blocked, or the browser does not support `webkitSpeechRecognition`.
+   - **Fix:** Use Google Chrome or Microsoft Edge, and ensure you have allowed microphone permissions for the site.
+3. **Conversations reset on page reload in Guest Mode:**
+   - **Fix:** Click **"Sign In"** in the sidebar to create a free account. Authenticated accounts persist across browsers and devices.

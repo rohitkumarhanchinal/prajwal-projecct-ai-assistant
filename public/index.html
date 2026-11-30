@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111d">
+  <title>JARVIS · Personal Intelligence (Netlify Web Edition)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <!-- Mobile Navigation Toggle -->
+    <button id="mobile-menu-toggle" class="mobile-menu-btn" aria-label="Toggle navigation">☰</button>
+
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="/"><span class="brand-mark">J</span><span>JARVIS<small>PERSONAL INTELLIGENCE</small></span></a>
+      <button id="new-chat" class="new-chat"><span>＋</span> New conversation</button>
+      
+      <div class="section-label">YOUR SPACE</div>
+      <nav class="nav-item active"><span>◉</span> Assistant <b class="live-dot"></b></nav>
+      
+      <div class="section-label history-label">RECENT CONVERSATIONS</div>
+      <div id="history" class="history"></div>
+      
+      <div class="sidebar-bottom">
+        <div class="profile-orb" id="user-orb">G</div>
+        <div class="profile-info">
+          <strong id="user-display-name">Guest User</strong>
+          <small id="user-account-status">Local browser storage</small>
+        </div>
+        <button id="auth-action-btn" class="auth-btn" title="Sign In or Register">Sign In</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="breadcrumb">WORKSPACE <span>/</span> <strong>ASSISTANT</strong></div>
+        <div class="status">
+          <i id="status-dot"></i> <span id="online-label">SYSTEM ONLINE</span> 
+          <span class="divider">|</span> 
+          <span class="platform-badge">NETLIFY WEB</span>
+          <span class="divider">|</span> 
+          <b id="mode-label">CHECKING…</b>
+        </div>
+      </header>
+
+      <section class="content">
+        <!-- Setup Guide Banner (Shown when AI provider is in setup mode) -->
+        <div id="setup-banner" class="setup-banner" hidden>
+          <div class="setup-icon">⚙️</div>
+          <div class="setup-text">
+            <strong>JARVIS is running in Setup Mode</strong>
+            <span>To enable full AI intelligence, add <code>GEMINI_API_KEY</code> in Netlify Site Configuration → Environment Variables.</span>
+          </div>
+          <button id="dismiss-setup" class="setup-close" title="Dismiss banner">✕</button>
+        </div>
+
+        <div class="welcome" id="welcome">
+          <div class="eyebrow"><span></span> PERSONAL AI · JARVIS ASSISTANT</div>
+          <h1>Good to have you<br>back<span>.</span></h1>
+          <p>Your personal assistant workspace is ready.<br>Start a conversation to begin.</p>
+          <div class="suggestions">
+            <button class="suggestion" data-prompt="What can you help me with?">
+              <span>✳</span><b>What can you do?</b><small>Explore JARVIS capabilities</small><i>↗</i>
+            </button>
+            <button class="suggestion" data-prompt="Help me plan my engineering project">
+              <span>▤</span><b>Plan my project</b><small>Turn an idea into clear steps</small><i>↗</i>
+            </button>
+            <button class="suggestion" data-prompt="Tell me a quick interesting fact">
+              <span>⌁</span><b>Inspire me</b><small>A thought to get started</small><i>↗</i>
+            </button>
+          </div>
+        </div>
+
+        <div id="messages" class="messages" aria-live="polite"></div>
+
+        <div class="composer-wrap">
+          <div class="tool-row">
+            <button class="tool-chip" data-tool="search" title="Search web sources via serverless backend">⌕ <span>Search</span></button>
+            <button class="tool-chip" data-tool="weather" title="Get live worldwide weather forecasts">☼ <span>Weather</span></button>
+            <button class="tool-chip" data-tool="calculator" title="Safe arithmetic calculations">＋ <span>Calculate</span></button>
+            <button class="tool-chip desktop-only-chip" data-tool="open_app" title="Desktop application launcher (Desktop only)">▣ <span>Open app <small class="chip-badge">Desktop</small></span></button>
+            <button class="tool-chip" data-tool="remember" title="Store private memory note">♡ <span>Remember</span></button>
+            <button class="tool-chip" id="recall-button" title="View saved private memories">▤ <span>Memories</span></button>
+            <button class="tool-chip" id="voice-button" title="Browser voice input (requires microphone permission)">◉ <span>Voice</span></button>
+            <button class="tool-chip" id="speak-button" title="Toggle vocal assistant replies">♫ <span>Speak: off</span></button>
+          </div>
+
+          <form id="composer" class="composer">
+            <textarea id="prompt" rows="1" placeholder="Message JARVIS…" aria-label="Message JARVIS"></textarea>
+            <div class="composer-tools">
+              <div class="composer-hint"><span>↵</span> to send</div>
+              <button class="send" id="send-btn" aria-label="Send message" type="submit">↑</button>
+            </div>
+          </form>
+
+          <div id="mode-note" class="disclaimer">
+            JARVIS Web Edition · Private per-user chat · Deployed on Netlify
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Auth Modal (Register / Login) -->
+  <div id="auth-modal" class="modal-overlay" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="auth-modal-title">Sign In to JARVIS</h3>
+        <button id="close-auth-modal" class="modal-close" aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-tabs">
+        <button id="tab-login" class="tab-btn active">Sign In</button>
+        <button id="tab-register" class="tab-btn">Create Account</button>
+      </div>
+      <form id="auth-form" class="auth-form">
+        <div id="auth-error" class="auth-error-msg" hidden></div>
+        <div class="form-group">
+          <label for="auth-username">Username</label>
+          <input type="text" id="auth-username" required autocomplete="username" placeholder="Enter your username" minlength="3">
+        </div>
+        <div class="form-group">
+          <label for="auth-password">Password</label>
+          <input type="password" id="auth-password" required autocomplete="current-password" placeholder="At least 6 characters" minlength="6">
+        </div>
+        <div class="auth-notice">
+          🔒 Passwords are cryptographically salted and hashed on the server. Your chat history and memories are isolated and private to your account.
+        </div>
+        <button type="submit" id="auth-submit-btn" class="modal-submit-btn">Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Desktop App Notice Modal -->
+  <div id="desktop-modal" class="modal-overlay" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Desktop Feature Limitation</h3>
+        <button id="close-desktop-modal" class="modal-close" aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body-content">
+        <div class="info-callout">
+          <div class="callout-icon">🛡️</div>
+          <div>
+            <strong>Web Sandbox Security Policy</strong>
+            <p>A standard web browser cannot execute local desktop applications (like <code>calc.exe</code> or <code>notepad.exe</code>) on a visitor's computer.</p>
+          </div>
+        </div>
+        <p>Browsers intentionally isolate web applications from your operating system binaries to protect your machine from unauthorized access.</p>
+        <p><strong>To use application launching:</strong> Run JARVIS locally using the Python/Electron desktop runner where native process spawning is permitted.</p>
+      </div>
+      <div class="modal-footer">
+        <button id="dismiss-desktop-modal" class="modal-submit-btn">Understood</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Tool Prompt Modal (Replaces browser window.prompt) -->
+  <div id="tool-modal" class="modal-overlay" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="tool-modal-title">Tool Input</h3>
+        <button id="close-tool-modal" class="modal-close" aria-label="Close modal">✕</button>
+      </div>
+      <form id="tool-form" class="auth-form">
+        <div class="form-group">
+          <label id="tool-input-label" for="tool-input">Enter query</label>
+          <input type="text" id="tool-input" required placeholder="Type here...">
+        </div>
+        <button type="submit" id="tool-submit-btn" class="modal-submit-btn">Submit</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

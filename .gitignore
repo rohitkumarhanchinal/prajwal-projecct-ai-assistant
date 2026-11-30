@@ -3,5 +3,10 @@ __pycache__/
 *.py[cod]
 instance/
 .env
+.env.local
+node_modules/
+.data/
+.netlify/
 dist/
 build/
+*.log

@@ -1,0 +1,733 @@
+'use strict';
+
+// ----------------- DOM Element Selectors -----------------
+const historyEl = document.querySelector('#history');
+const welcomeEl = document.querySelector('#welcome');
+const messagesEl = document.querySelector('#messages');
+const formEl = document.querySelector('#composer');
+const promptEl = document.querySelector('#prompt');
+const sendBtn = document.querySelector('#send-btn');
+const newChatBtn = document.querySelector('#new-chat');
+const modeLabel = document.querySelector('#mode-label');
+const modeNote = document.querySelector('#mode-note');
+const statusDot = document.querySelector('#status-dot');
+const setupBanner = document.querySelector('#setup-banner');
+
+// Auth elements
+const userOrb = document.querySelector('#user-orb');
+const userDisplayName = document.querySelector('#user-display-name');
+const userAccountStatus = document.querySelector('#user-account-status');
+const authActionBtn = document.querySelector('#auth-action-btn');
+const authModal = document.querySelector('#auth-modal');
+const closeAuthModalBtn = document.querySelector('#close-auth-modal');
+const authForm = document.querySelector('#auth-form');
+const authError = document.querySelector('#auth-error');
+const authUsernameInput = document.querySelector('#auth-username');
+const authPasswordInput = document.querySelector('#auth-password');
+const authSubmitBtn = document.querySelector('#auth-submit-btn');
+const tabLogin = document.querySelector('#tab-login');
+const tabRegister = document.querySelector('#tab-register');
+const authModalTitle = document.querySelector('#auth-modal-title');
+
+// Modals & Tools
+const desktopModal = document.querySelector('#desktop-modal');
+const closeDesktopModalBtn = document.querySelector('#close-desktop-modal');
+const dismissDesktopModalBtn = document.querySelector('#dismiss-desktop-modal');
+
+const toolModal = document.querySelector('#tool-modal');
+const toolModalTitle = document.querySelector('#tool-modal-title');
+const toolInputLabel = document.querySelector('#tool-input-label');
+const toolInput = document.querySelector('#tool-input');
+const toolForm = document.querySelector('#tool-form');
+const closeToolModalBtn = document.querySelector('#close-tool-modal');
+
+const mobileMenuToggle = document.querySelector('#mobile-menu-toggle');
+const sidebar = document.querySelector('#sidebar');
+
+// ----------------- Application State -----------------
+let activeId = null;
+let speakReplies = false;
+let currentUser = null; // { id, username } or null
+let currentAuthMode = 'login'; // 'login' | 'register'
+let pendingToolAction = null; // { tool, resolve }
+
+// ----------------- API Helper -----------------
+function getAuthToken() {
+  return localStorage.getItem('jarvis_auth_token') || '';
+}
+
+function setAuthToken(token) {
+  if (token) {
+    localStorage.setItem('jarvis_auth_token', token);
+  } else {
+    localStorage.removeItem('jarvis_auth_token');
+  }
+}
+
+async function api(path, options = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  };
+
+  const token = getAuthToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const response = await fetch(path, { ...options, headers });
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+
+  if (!response.ok) {
+    const errorMsg = data.error || data.message || `Request failed (HTTP ${response.status})`;
+    const error = new Error(errorMsg);
+    error.status = response.status;
+    error.data = data;
+    throw error;
+  }
+  return data;
+}
+
+// ----------------- Auth Handlers -----------------
+async function checkAuthSession() {
+  const token = getAuthToken();
+  if (!token) {
+    setGuestState();
+    return;
+  }
+
+  try {
+    const res = await api('/api/auth/me');
+    if (res.authenticated && res.user) {
+      setAuthenticatedState(res.user);
+    } else {
+      setGuestState();
+    }
+  } catch (err) {
+    console.warn('[AUTH] Session verification failed, falling back to guest mode:', err.message);
+    setGuestState();
+  }
+}
+
+function setAuthenticatedState(user) {
+  currentUser = user;
+  const initial = user.username ? user.username[0].toUpperCase() : 'U';
+  userOrb.textContent = initial;
+  userDisplayName.textContent = user.username;
+  userAccountStatus.textContent = 'Synced cloud account';
+  authActionBtn.textContent = 'Sign Out';
+  authActionBtn.title = 'Sign out of this account';
+}
+
+function setGuestState() {
+  currentUser = null;
+  setAuthToken(null);
+  userOrb.textContent = 'G';
+  userDisplayName.textContent = 'Guest User';
+  userAccountStatus.textContent = 'Local browser storage';
+  authActionBtn.textContent = 'Sign In';
+  authActionBtn.title = 'Sign in or create a synced account';
+}
+
+function openAuthModal(mode = 'login') {
+  currentAuthMode = mode;
+  authError.hidden = true;
+  authUsernameInput.value = '';
+  authPasswordInput.value = '';
+
+  if (mode === 'login') {
+    tabLogin.classList.add('active');
+    tabRegister.classList.remove('active');
+    authModalTitle.textContent = 'Sign In to JARVIS';
+    authSubmitBtn.textContent = 'Sign In';
+  } else {
+    tabRegister.classList.add('active');
+    tabLogin.classList.remove('active');
+    authModalTitle.textContent = 'Create JARVIS Account';
+    authSubmitBtn.textContent = 'Create Account';
+  }
+
+  authModal.hidden = false;
+  authUsernameInput.focus();
+}
+
+function closeAuthModal() {
+  authModal.hidden = true;
+}
+
+tabLogin.addEventListener('click', () => openAuthModal('login'));
+tabRegister.addEventListener('click', () => openAuthModal('register'));
+closeAuthModalBtn.addEventListener('click', closeAuthModal);
+
+authActionBtn.addEventListener('click', () => {
+  if (currentUser) {
+    if (confirm(`Sign out of account "${currentUser.username}"?`)) {
+      setGuestState();
+      activeId = null;
+      messagesEl.replaceChildren();
+      messagesEl.classList.remove('visible');
+      welcomeEl.hidden = false;
+      loadHistory();
+    }
+  } else {
+    openAuthModal('login');
+  }
+});
+
+authForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  authError.hidden = true;
+  authSubmitBtn.disabled = true;
+  authSubmitBtn.textContent = 'Processing…';
+
+  const username = authUsernameInput.value.trim();
+  const password = authPasswordInput.value;
+  const endpoint = currentAuthMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+
+  try {
+    const res = await api(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+
+    if (res.token) {
+      setAuthToken(res.token);
+      setAuthenticatedState(res.user);
+      closeAuthModal();
+      activeId = null;
+      await loadHistory();
+      if (historyEl.children.length > 0) {
+        historyEl.children[0].click();
+      } else {
+        newConversation();
+      }
+    }
+  } catch (err) {
+    authError.textContent = err.message;
+    authError.hidden = false;
+  } finally {
+    authSubmitBtn.disabled = false;
+    authSubmitBtn.textContent = currentAuthMode === 'login' ? 'Sign In' : 'Create Account';
+  }
+});
+
+// ----------------- Conversation & History -----------------
+function renderHistory(rows) {
+  historyEl.replaceChildren();
+  if (!rows || rows.length === 0) {
+    const emptyNotice = document.createElement('div');
+    emptyNotice.style.padding = '12px 10px';
+    emptyNotice.style.fontSize = '11px';
+    emptyNotice.style.color = '#62768a';
+    emptyNotice.textContent = 'No conversations yet.';
+    historyEl.append(emptyNotice);
+    return;
+  }
+
+  rows.forEach(row => {
+    const container = document.createElement('button');
+    container.title = row.title;
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'title';
+    titleSpan.textContent = row.title;
+
+    const delBtn = document.createElement('span');
+    delBtn.className = 'del-btn';
+    delBtn.textContent = '✕';
+    delBtn.title = 'Delete conversation';
+
+    delBtn.onclick = async ev => {
+      ev.stopPropagation();
+      if (confirm(`Delete conversation "${row.title}"?`)) {
+        try {
+          await api(`/api/conversations/${row.id}`, { method: 'DELETE' });
+          if (activeId === row.id) {
+            activeId = null;
+            messagesEl.replaceChildren();
+            messagesEl.classList.remove('visible');
+            welcomeEl.hidden = false;
+          }
+          await loadHistory();
+        } catch (err) {
+          alert('Could not delete conversation: ' + err.message);
+        }
+      }
+    };
+
+    container.append(titleSpan, delBtn);
+
+    container.onclick = () => {
+      openConversation(row.id);
+      if (window.innerWidth <= 768) {
+        sidebar.classList.remove('open');
+      }
+    };
+
+    if (row.id === activeId) {
+      container.classList.add('selected');
+    }
+    historyEl.append(container);
+  });
+}
+
+async function loadHistory() {
+  try {
+    const rows = await api('/api/conversations');
+    renderHistory(rows);
+    return rows;
+  } catch (err) {
+    console.warn('[HISTORY] Could not load conversations:', err.message);
+    return [];
+  }
+}
+
+function addBubble(role, content) {
+  const item = document.createElement('div');
+  item.className = `message ${role}`;
+
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar';
+  avatar.textContent = role === 'user' ? 'YOU' : 'J';
+
+  const body = document.createElement('div');
+  body.className = 'message-body';
+
+  const name = document.createElement('div');
+  name.className = 'message-name';
+  name.textContent = role === 'user' ? (currentUser ? currentUser.username.toUpperCase() : 'YOU') : 'JARVIS';
+
+  const text = document.createElement('div');
+  text.textContent = content;
+
+  body.append(name, text);
+  item.append(avatar, body);
+  messagesEl.append(item);
+
+  // Vocal feedback if enabled
+  if (role === 'assistant' && speakReplies && 'speechSynthesis' in window) {
+    speechSynthesis.cancel();
+    // Clean markdown symbols for cleaner speech
+    const cleanSpeech = content.replace(/[*#_`~[\]]/g, '');
+    const utterance = new SpeechSynthesisUtterance(cleanSpeech);
+    utterance.lang = navigator.language || 'en-US';
+    speechSynthesis.speak(utterance);
+  }
+}
+
+function showTypingBubble() {
+  const item = document.createElement('div');
+  item.className = 'message assistant';
+  item.id = 'typing-indicator';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar';
+  avatar.textContent = 'J';
+
+  const body = document.createElement('div');
+  body.className = 'message-body';
+
+  const bubble = document.createElement('div');
+  bubble.className = 'typing-bubble';
+  bubble.innerHTML = '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span><span style="margin-left:6px">JARVIS is thinking…</span>';
+
+  body.append(bubble);
+  item.append(avatar, body);
+  messagesEl.append(item);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function removeTypingBubble() {
+  const el = document.querySelector('#typing-indicator');
+  if (el) el.remove();
+}
+
+function showErrorBubble(errorMessage, retryText = null) {
+  const wrap = document.createElement('div');
+  wrap.className = 'error-bubble';
+
+  const heading = document.createElement('strong');
+  heading.textContent = '⚠️ Request Issue';
+
+  const msg = document.createElement('div');
+  msg.textContent = errorMessage;
+
+  wrap.append(heading, msg);
+
+  if (retryText) {
+    const retryBtn = document.createElement('button');
+    retryBtn.className = 'retry-btn';
+    retryBtn.innerHTML = '🔄 Retry Prompt';
+    retryBtn.onclick = () => {
+      wrap.remove();
+      sendMessage(retryText);
+    };
+    wrap.append(retryBtn);
+  }
+
+  messagesEl.append(wrap);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+async function openConversation(id) {
+  activeId = id;
+  try {
+    const rows = await api(`/api/conversations/${id}/messages`);
+    messagesEl.replaceChildren();
+    rows.forEach(row => addBubble(row.role, row.content));
+    welcomeEl.hidden = rows.length > 0;
+    messagesEl.classList.toggle('visible', rows.length > 0);
+    await loadHistory();
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  } catch (err) {
+    showErrorBubble(`Could not load conversation: ${err.message}`);
+  }
+}
+
+async function newConversation() {
+  try {
+    const row = await api('/api/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'New conversation' }),
+    });
+    activeId = row.id;
+    messagesEl.replaceChildren();
+    messagesEl.classList.remove('visible');
+    welcomeEl.hidden = false;
+    await loadHistory();
+    promptEl.focus();
+  } catch (err) {
+    alert('Could not start new conversation: ' + err.message);
+  }
+}
+
+async function sendMessage(text) {
+  if (!text.trim()) return;
+  const promptText = text.trim();
+
+  if (!activeId) {
+    try {
+      const row = await api('/api/conversations', {
+        method: 'POST',
+        body: JSON.stringify({ title: 'New conversation' }),
+      });
+      activeId = row.id;
+    } catch (err) {
+      showErrorBubble('Could not initialize conversation: ' + err.message);
+      return;
+    }
+  }
+
+  welcomeEl.hidden = true;
+  messagesEl.classList.add('visible');
+
+  addBubble('user', promptText);
+  promptEl.value = '';
+  promptEl.style.height = 'auto';
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+
+  // Show loading state
+  showTypingBubble();
+  sendBtn.disabled = true;
+
+  try {
+    const result = await api(`/api/conversations/${activeId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ content: promptText }),
+    });
+
+    removeTypingBubble();
+    if (result.assistant && result.assistant.content) {
+      addBubble('assistant', result.assistant.content);
+    }
+    await loadHistory();
+  } catch (error) {
+    removeTypingBubble();
+    showErrorBubble(error.message, promptText);
+  } finally {
+    sendBtn.disabled = false;
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+}
+
+newChatBtn.addEventListener('click', newConversation);
+
+formEl.addEventListener('submit', async event => {
+  event.preventDefault();
+  const text = promptEl.value;
+  await sendMessage(text);
+});
+
+promptEl.addEventListener('input', () => {
+  promptEl.style.height = 'auto';
+  promptEl.style.height = `${Math.min(promptEl.scrollHeight, 130)}px`;
+});
+
+promptEl.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    formEl.requestSubmit();
+  }
+});
+
+document.querySelectorAll('.suggestion').forEach(button => {
+  button.addEventListener('click', () => {
+    promptEl.value = button.dataset.prompt;
+    formEl.requestSubmit();
+  });
+});
+
+// ----------------- Interactive Tool Prompt Dialog -----------------
+function promptToolInput(title, label, placeholder) {
+  return new Promise(resolve => {
+    toolModalTitle.textContent = title;
+    toolInputLabel.textContent = label;
+    toolInput.placeholder = placeholder;
+    toolInput.value = '';
+    pendingToolAction = resolve;
+    toolModal.hidden = false;
+    toolInput.focus();
+  });
+}
+
+toolForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const val = toolInput.value.trim();
+  toolModal.hidden = true;
+  if (pendingToolAction) {
+    pendingToolAction(val);
+    pendingToolAction = null;
+  }
+});
+
+closeToolModalBtn.addEventListener('click', () => {
+  toolModal.hidden = true;
+  if (pendingToolAction) {
+    pendingToolAction(null);
+    pendingToolAction = null;
+  }
+});
+
+// ----------------- Tool Runners -----------------
+async function runTool(tool, query) {
+  const wrap = document.createElement('div');
+  wrap.className = 'tool-result';
+  wrap.textContent = '⚙️ JARVIS is processing tool request…';
+  messagesEl.append(wrap);
+  welcomeEl.hidden = true;
+  messagesEl.classList.add('visible');
+
+  try {
+    const data = await api('/api/tools', {
+      method: 'POST',
+      body: JSON.stringify({ tool, query }),
+    });
+
+    wrap.replaceChildren();
+
+    if (tool === 'search') {
+      const heading = document.createElement('strong');
+      heading.textContent = `⌕ Web results for "${data.query}"`;
+      wrap.append(heading);
+
+      if (!data.results || data.results.length === 0) {
+        const none = document.createElement('p');
+        none.textContent = 'No instant search results found. Try refining your keywords.';
+        wrap.append(none);
+      } else {
+        data.results.forEach(item => {
+          const a = document.createElement('a');
+          a.href = item.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.innerHTML = `<strong>${item.title}</strong><span>${item.text}</span>`;
+          wrap.append(a);
+        });
+      }
+    } else if (tool === 'weather') {
+      const c = data.current;
+      wrap.innerHTML = `<strong>☼ Weather Report · ${data.place}</strong>` +
+        `Condition: ${c.condition}<br>` +
+        `Temperature: ${c.temperature_2m}°C (Feels like ${c.apparent_temperature}°C)<br>` +
+        `Relative Humidity: ${c.relative_humidity_2m}%<br>` +
+        `Wind Speed: ${c.wind_speed_10m} km/h`;
+    } else if (tool === 'calculator') {
+      wrap.innerHTML = `<strong>＋ Calculation Result</strong><code>${data.query} = ${data.result}</code>`;
+    } else if (tool === 'open_app') {
+      desktopModal.hidden = false;
+      wrap.innerHTML = `<strong>🛡️ Desktop Feature Notice</strong>${data.reason}`;
+    } else if (tool === 'remember') {
+      wrap.innerHTML = `<strong>♡ Memory Stored</strong>${data.message}`;
+    } else if (tool === 'recall') {
+      if (data.memories && data.memories.length > 0) {
+        wrap.innerHTML = `<strong>▤ Saved Private Memories</strong><ul>${data.memories.map(m => `<li>${m}</li>`).join('')}</ul>`;
+      } else {
+        wrap.innerHTML = '<strong>▤ Saved Private Memories</strong>No memories saved yet. Use the <em>Remember</em> tool to store useful notes.';
+      }
+    } else {
+      wrap.textContent = data.message || JSON.stringify(data);
+    }
+  } catch (error) {
+    wrap.replaceChildren();
+    const heading = document.createElement('strong');
+    heading.textContent = '⚠️ Tool Execution Error';
+    const msg = document.createElement('div');
+    msg.textContent = error.message;
+    wrap.append(heading, msg);
+  }
+
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+// Tool Chips Event Listeners
+document.querySelectorAll('.tool-chip[data-tool]').forEach(button => {
+  button.addEventListener('click', async () => {
+    const tool = button.dataset.tool;
+
+    if (tool === 'open_app') {
+      desktopModal.hidden = false;
+      return;
+    }
+
+    let title = 'Tool Request';
+    let label = 'Enter query';
+    let placeholder = 'Type here…';
+
+    if (tool === 'search') {
+      title = 'Web Search';
+      label = 'Search topic or query:';
+      placeholder = 'e.g. quantum computing breakthrough';
+    } else if (tool === 'weather') {
+      title = 'Live Weather';
+      label = 'City or location:';
+      placeholder = 'e.g. London, Tokyo, New York';
+    } else if (tool === 'calculator') {
+      title = 'Calculator';
+      label = 'Mathematical expression:';
+      placeholder = 'e.g. (45 * 12) + 2^4';
+    } else if (tool === 'remember') {
+      title = 'Save Memory';
+      label = 'Note to remember:';
+      placeholder = 'e.g. Project deadline is next Friday';
+    }
+
+    const query = await promptToolInput(title, label, placeholder);
+    if (query) {
+      await runTool(tool, query);
+    }
+  });
+});
+
+document.querySelector('#recall-button').addEventListener('click', () => runTool('recall', ''));
+
+// Desktop Modal close
+closeDesktopModalBtn.addEventListener('click', () => { desktopModal.hidden = true; });
+dismissDesktopModalBtn.addEventListener('click', () => { desktopModal.hidden = true; });
+
+// Vocal Speech Synthesis Toggle
+document.querySelector('#speak-button').addEventListener('click', event => {
+  speakReplies = !speakReplies;
+  event.currentTarget.innerHTML = `♫ <span>Speak: ${speakReplies ? 'on' : 'off'}</span>`;
+  if (!speakReplies && 'speechSynthesis' in window) {
+    speechSynthesis.cancel();
+  }
+});
+
+// Voice Input (Speech-to-Text)
+const voiceBtn = document.querySelector('#voice-button');
+voiceBtn.addEventListener('click', () => {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    alert('Voice recognition is not supported in this browser. Please try Google Chrome or Microsoft Edge.');
+    return;
+  }
+
+  const recognition = new SpeechRecognition();
+  recognition.lang = navigator.language || 'en-US';
+  recognition.interimResults = false;
+
+  voiceBtn.classList.add('listening');
+
+  recognition.onresult = event => {
+    const transcript = event.results[0][0].transcript;
+    promptEl.value = transcript;
+    formEl.requestSubmit();
+  };
+
+  recognition.onerror = event => {
+    console.warn('[VOICE] Recognition error:', event.error);
+    if (event.error === 'not-allowed') {
+      alert('Microphone permission was denied. Please allow microphone access in your browser settings to use voice input.');
+    } else {
+      alert(`Could not hear voice input (${event.error}). Please check microphone connection and try again.`);
+    }
+  };
+
+  recognition.onend = () => {
+    voiceBtn.classList.remove('listening');
+  };
+
+  try {
+    recognition.start();
+  } catch (err) {
+    voiceBtn.classList.remove('listening');
+    console.error('[VOICE] Start error:', err);
+  }
+});
+
+// Mobile menu toggle
+mobileMenuToggle.addEventListener('click', () => {
+  sidebar.classList.toggle('open');
+});
+
+// Setup Banner Dismiss
+const dismissSetupBtn = document.querySelector('#dismiss-setup');
+if (dismissSetupBtn) {
+  dismissSetupBtn.addEventListener('click', () => {
+    setupBanner.hidden = true;
+  });
+}
+
+// ----------------- App Initialization -----------------
+(async () => {
+  try {
+    // Check user auth session
+    await checkAuthSession();
+
+    // Check backend health & AI provider status
+    const health = await api('/api/health');
+
+    if (health.assistant_mode === 'gemini') {
+      modeLabel.textContent = 'GEMINI AI';
+      statusDot.className = '';
+      modeNote.textContent = 'Powered by Google Gemini · Private per-user chat history';
+      setupBanner.hidden = true;
+    } else if (health.assistant_mode === 'n8n') {
+      modeLabel.textContent = 'N8N WORKFLOW';
+      statusDot.className = '';
+      modeNote.textContent = 'Connected via n8n workflow · Private per-user chat history';
+      setupBanner.hidden = true;
+    } else {
+      modeLabel.textContent = 'SETUP MODE';
+      statusDot.className = 'status-amber';
+      modeNote.textContent = 'Setup mode · Add GEMINI_API_KEY in Netlify to enable full AI answers';
+      setupBanner.hidden = false;
+    }
+
+    // Load initial conversations
+    const rows = await loadHistory();
+    if (rows && rows.length > 0) {
+      await openConversation(rows[0].id);
+    }
+  } catch (error) {
+    console.error('[JARVIS] Initialization error:', error);
+    modeLabel.textContent = 'OFFLINE';
+    statusDot.className = 'status-amber';
+    modeNote.textContent = 'Backend is currently offline or unreachable.';
+  }
+})();
