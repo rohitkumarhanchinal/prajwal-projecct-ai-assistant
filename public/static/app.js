@@ -44,12 +44,37 @@ const closeToolModalBtn = document.querySelector('#close-tool-modal');
 const mobileMenuToggle = document.querySelector('#mobile-menu-toggle');
 const sidebar = document.querySelector('#sidebar');
 
+// Settings / AI Provider elements
+const openSettingsBtn = document.querySelector('#open-settings-btn');
+const bannerSettingsBtn = document.querySelector('#banner-settings-btn');
+const settingsKeyPill = document.querySelector('#settings-key-pill');
+const settingsModal = document.querySelector('#settings-modal');
+const closeSettingsModalBtn = document.querySelector('#close-settings-modal');
+const sharedKeyStatus = document.querySelector('#shared-key-status');
+const sharedKeyDetail = document.querySelector('#shared-key-detail');
+const useCustomKeyToggle = document.querySelector('#use-custom-key-toggle');
+const customKeyFields = document.querySelector('#custom-key-fields');
+const customProviderSelect = document.querySelector('#custom-provider');
+const azureFields = document.querySelector('#azure-fields');
+const modelField = document.querySelector('#model-field');
+const customAzureEndpoint = document.querySelector('#custom-azure-endpoint');
+const customAzureDeployment = document.querySelector('#custom-azure-deployment');
+const customAzureVersion = document.querySelector('#custom-azure-version');
+const customModelInput = document.querySelector('#custom-model');
+const customApiKeyInput = document.querySelector('#custom-api-key');
+const settingsError = document.querySelector('#settings-error');
+const settingsForm = document.querySelector('#settings-form');
+const clearCustomKeyBtn = document.querySelector('#clear-custom-key-btn');
+
 // ----------------- Application State -----------------
 let activeId = null;
 let speakReplies = false;
 let currentUser = null; // { id, username } or null
 let currentAuthMode = 'login'; // 'login' | 'register'
 let pendingToolAction = null; // { tool, resolve }
+let serverHealth = null;
+// Visitor API key is kept strictly in memory only (never localStorage, sessionStorage, or DB)
+let visitorAiConfig = null;
 
 // ----------------- API Helper -----------------
 function getAuthToken() {
@@ -347,17 +372,26 @@ function removeTypingBubble() {
   if (el) el.remove();
 }
 
-function showErrorBubble(errorMessage, retryText = null) {
+function showErrorBubble(errorMessage, retryText = null, isSetupRequired = false) {
   const wrap = document.createElement('div');
   wrap.className = 'error-bubble';
 
   const heading = document.createElement('strong');
-  heading.textContent = '⚠️ Request Issue';
+  heading.textContent = isSetupRequired ? '⚙️ AI Provider Setup Required' : '⚠️ Request Issue';
 
   const msg = document.createElement('div');
   msg.textContent = errorMessage;
 
   wrap.append(heading, msg);
+
+  if (isSetupRequired) {
+    const setupBtn = document.createElement('button');
+    setupBtn.className = 'retry-btn';
+    setupBtn.style.marginRight = '8px';
+    setupBtn.textContent = '⚙ Open Settings → AI Provider';
+    setupBtn.onclick = () => openSettingsModal();
+    wrap.append(setupBtn);
+  }
 
   if (retryText) {
     const retryBtn = document.createElement('button');
@@ -436,9 +470,14 @@ async function sendMessage(text) {
   sendBtn.disabled = true;
 
   try {
+    const payload = { content: promptText };
+    if (visitorAiConfig && visitorAiConfig.enabled === true) {
+      payload.aiConfig = visitorAiConfig;
+    }
+
     const result = await api(`/api/conversations/${activeId}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ content: promptText }),
+      body: JSON.stringify(payload),
     });
 
     removeTypingBubble();
@@ -448,7 +487,8 @@ async function sendMessage(text) {
     await loadHistory();
   } catch (error) {
     removeTypingBubble();
-    showErrorBubble(error.message, promptText);
+    const isSetupRequired = Boolean(error.data && error.data.setup_required);
+    showErrorBubble(error.message, promptText, isSetupRequired);
   } finally {
     sendBtn.disabled = false;
     messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -685,13 +725,194 @@ mobileMenuToggle.addEventListener('click', () => {
   sidebar.classList.toggle('open');
 });
 
-// Setup Banner Dismiss
+// Setup Banner Dismiss & Open Settings
 const dismissSetupBtn = document.querySelector('#dismiss-setup');
 if (dismissSetupBtn) {
   dismissSetupBtn.addEventListener('click', () => {
     setupBanner.hidden = true;
   });
 }
+
+// ----------------- Settings: AI Provider (Memory-Only Visitor Key) -----------------
+function syncProviderFieldsVisibility() {
+  const provider = customProviderSelect.value;
+  const isAzure = provider === 'azure_openai';
+  azureFields.hidden = !isAzure;
+  modelField.hidden = isAzure;
+}
+
+function updateAiModeDisplay() {
+  if (visitorAiConfig && visitorAiConfig.enabled === true) {
+    const labelMap = {
+      openai: 'PERSONAL KEY · OPENAI',
+      gemini: 'PERSONAL KEY · GEMINI',
+      azure_openai: `PERSONAL KEY · AZURE (${visitorAiConfig.deploymentName})`,
+    };
+    const label = labelMap[visitorAiConfig.provider] || 'PERSONAL KEY';
+    modeLabel.textContent = label;
+    statusDot.className = '';
+    modeNote.textContent = 'Using your personal API key (in memory only for this session) · Private per-user chat history';
+    setupBanner.hidden = true;
+    settingsKeyPill.textContent = 'Personal Key';
+    settingsKeyPill.classList.add('custom-active');
+    return;
+  }
+
+  settingsKeyPill.classList.remove('custom-active');
+  if (serverHealth && serverHealth.ai_configured) {
+    modeLabel.textContent = serverHealth.ai_label || serverHealth.assistant_mode.toUpperCase();
+    statusDot.className = '';
+    modeNote.textContent = `Using shared app key (${serverHealth.ai_label || serverHealth.assistant_mode}) · Private per-user chat history`;
+    setupBanner.hidden = true;
+    settingsKeyPill.textContent = 'Shared Key';
+  } else {
+    modeLabel.textContent = 'SETUP REQUIRED';
+    statusDot.className = 'status-amber';
+    modeNote.textContent = 'Setup required · Open Settings → AI Provider to use your own key, or configure Netlify env vars';
+    setupBanner.hidden = false;
+    settingsKeyPill.textContent = 'Setup';
+  }
+}
+
+function openSettingsModal() {
+  settingsError.hidden = true;
+
+  if (serverHealth && serverHealth.ai_configured) {
+    sharedKeyStatus.textContent = `ACTIVE · ${serverHealth.ai_label}`;
+    sharedKeyStatus.className = 'status-badge configured';
+    sharedKeyDetail.textContent = 'Shared app key is configured on Netlify. Server keys are never exposed to the browser.';
+  } else {
+    sharedKeyStatus.textContent = 'NOT CONFIGURED';
+    sharedKeyStatus.className = 'status-badge unconfigured';
+    sharedKeyDetail.textContent = 'No shared app key is configured in Netlify. Enable "Use my own API key" below to chat.';
+  }
+
+  const enabled = Boolean(visitorAiConfig && visitorAiConfig.enabled);
+  useCustomKeyToggle.checked = enabled;
+  customKeyFields.hidden = !enabled;
+
+  if (visitorAiConfig) {
+    customProviderSelect.value = visitorAiConfig.provider || 'openai';
+    customApiKeyInput.value = visitorAiConfig.apiKey || '';
+    customModelInput.value = visitorAiConfig.model || '';
+    customAzureEndpoint.value = visitorAiConfig.endpoint || '';
+    customAzureDeployment.value = visitorAiConfig.deploymentName || '';
+    customAzureVersion.value = visitorAiConfig.apiVersion || '2024-08-01-preview';
+  } else {
+    customApiKeyInput.value = '';
+  }
+
+  syncProviderFieldsVisibility();
+  settingsModal.hidden = false;
+}
+
+function clearVisitorKey() {
+  visitorAiConfig = null;
+  customApiKeyInput.value = '';
+  customAzureEndpoint.value = '';
+  customAzureDeployment.value = '';
+  customModelInput.value = '';
+  useCustomKeyToggle.checked = false;
+  customKeyFields.hidden = true;
+  settingsError.hidden = true;
+  updateAiModeDisplay();
+}
+
+openSettingsBtn.addEventListener('click', () => {
+  openSettingsModal();
+  if (window.innerWidth <= 768) {
+    sidebar.classList.remove('open');
+  }
+});
+
+if (bannerSettingsBtn) {
+  bannerSettingsBtn.addEventListener('click', openSettingsModal);
+}
+
+closeSettingsModalBtn.addEventListener('click', () => {
+  settingsModal.hidden = true;
+});
+
+useCustomKeyToggle.addEventListener('change', () => {
+  settingsError.hidden = true;
+  customKeyFields.hidden = !useCustomKeyToggle.checked;
+  syncProviderFieldsVisibility();
+});
+
+customProviderSelect.addEventListener('change', () => {
+  settingsError.hidden = true;
+  syncProviderFieldsVisibility();
+});
+
+clearCustomKeyBtn.addEventListener('click', () => {
+  clearVisitorKey();
+  settingsModal.hidden = true;
+});
+
+settingsForm.addEventListener('submit', event => {
+  event.preventDefault();
+  settingsError.hidden = true;
+
+  if (!useCustomKeyToggle.checked) {
+    clearVisitorKey();
+    settingsModal.hidden = true;
+    return;
+  }
+
+  const provider = customProviderSelect.value;
+  const apiKey = customApiKeyInput.value.trim();
+
+  if (!apiKey) {
+    settingsError.textContent = 'Please enter your API key.';
+    settingsError.hidden = false;
+    return;
+  }
+
+  if (provider === 'azure_openai') {
+    const endpoint = customAzureEndpoint.value.trim();
+    const deploymentName = customAzureDeployment.value.trim();
+    const apiVersion = customAzureVersion.value.trim() || '2024-08-01-preview';
+
+    try {
+      const parsed = new URL(endpoint);
+      if (parsed.protocol !== 'https:') throw new Error('Must be HTTPS');
+    } catch {
+      settingsError.textContent = 'Please enter a valid HTTPS Azure OpenAI Endpoint URL.';
+      settingsError.hidden = false;
+      return;
+    }
+
+    if (!deploymentName) {
+      settingsError.textContent = 'Please enter your Azure OpenAI Deployment Name.';
+      settingsError.hidden = false;
+      return;
+    }
+
+    visitorAiConfig = {
+      enabled: true,
+      provider: 'azure_openai',
+      apiKey,
+      endpoint: endpoint.replace(/\/+$/, ''),
+      deploymentName,
+      apiVersion,
+    };
+  } else {
+    const model = customModelInput.value.trim();
+    visitorAiConfig = {
+      enabled: true,
+      provider,
+      apiKey,
+      model: model || undefined,
+    };
+  }
+
+  updateAiModeDisplay();
+  settingsModal.hidden = true;
+});
+
+// Ensure in-memory visitor key is wiped on page unload
+window.addEventListener('pagehide', clearVisitorKey);
+window.addEventListener('beforeunload', clearVisitorKey);
 
 // ----------------- App Initialization -----------------
 (async () => {
@@ -700,19 +921,8 @@ if (dismissSetupBtn) {
     await checkAuthSession();
 
     // Check backend health & AI provider status
-    const health = await api('/api/health');
-
-    if (health.ai_configured) {
-      modeLabel.textContent = health.ai_label || health.assistant_mode.toUpperCase();
-      statusDot.className = '';
-      modeNote.textContent = `Powered by ${health.ai_label || health.assistant_mode} · Private per-user chat history`;
-      setupBanner.hidden = true;
-    } else {
-      modeLabel.textContent = 'SETUP REQUIRED';
-      statusDot.className = 'status-amber';
-      modeNote.textContent = 'Setup required · Add AI provider credentials in Netlify Environment Variables';
-      setupBanner.hidden = false;
-    }
+    serverHealth = await api('/api/health');
+    updateAiModeDisplay();
 
     // Load initial conversations
     const rows = await loadHistory();

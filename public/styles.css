@@ -1025,3 +1025,203 @@ h1 span {
     letter-spacing: -1.5px;
   }
 }
+
+/* Settings Button & AI Provider Modal */
+.nav-btn {
+  width: 100%;
+  margin-top: 8px;
+  background: #0b1927;
+  border: 1px solid #172d40;
+  cursor: pointer;
+  font-family: Manrope, Segoe UI, sans-serif;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.nav-btn:hover {
+  background: #102335;
+  border-color: #29526c;
+}
+
+.nav-pill {
+  margin-left: auto;
+  font: 9px 'DM Mono', monospace;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #152b3d;
+  color: #88a4bc;
+}
+
+.nav-pill.custom-active {
+  background: rgba(84, 215, 232, 0.16);
+  color: var(--cyan);
+  border: 1px solid rgba(84, 215, 232, 0.35);
+}
+
+.setup-action-btn {
+  background: rgba(245, 166, 35, 0.18);
+  border: 1px solid rgba(245, 166, 35, 0.45);
+  color: #ffd384;
+  border-radius: 6px;
+  padding: 6px 11px;
+  font: 600 11px Manrope;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.setup-action-btn:hover {
+  background: rgba(245, 166, 35, 0.3);
+  color: #fff;
+}
+
+.modal-card-wide {
+  width: min(500px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.settings-status-box {
+  background: #07121d;
+  border: 1px solid #162c3f;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+}
+
+.settings-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.settings-status-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #d6e2ee;
+}
+
+.settings-status-detail {
+  display: block;
+  font-size: 10.5px;
+  color: #7d92a6;
+}
+
+.status-badge {
+  font: 600 9px 'DM Mono', monospace;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #15283a;
+  color: #9cb0c3;
+}
+
+.status-badge.configured {
+  background: rgba(75, 221, 172, 0.14);
+  color: var(--green);
+  border: 1px solid rgba(75, 221, 172, 0.3);
+}
+
+.status-badge.unconfigured {
+  background: rgba(245, 166, 35, 0.14);
+  color: var(--amber);
+  border: 1px solid rgba(245, 166, 35, 0.3);
+}
+
+.toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #0d1d2d;
+  border: 1px solid #1b344a;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.toggle-row input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: var(--cyan);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.toggle-row strong {
+  display: block;
+  font-size: 12.5px;
+  color: #eaf1f8;
+}
+
+.toggle-row small {
+  display: block;
+  font-size: 10.5px;
+  color: #8296aa;
+  margin-top: 2px;
+}
+
+.custom-key-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.custom-key-fields[hidden] {
+  display: none;
+}
+
+.provider-subfields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.provider-subfields[hidden] {
+  display: none;
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.form-select {
+  background: #0d1f30;
+  border: 1px solid #1c364c;
+  border-radius: 7px;
+  padding: 10px 12px;
+  color: #fff;
+  font: 13px Manrope;
+  outline: none;
+}
+
+.form-select:focus {
+  border-color: var(--cyan);
+}
+
+.modal-actions-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.modal-actions-row .modal-submit-btn {
+  flex: 1;
+  margin-top: 0;
+}
+
+.secondary-btn {
+  background: #102031;
+  border: 1px solid #223b50;
+  border-radius: 7px;
+  color: #b4c6d8;
+  padding: 11px 14px;
+  font: 600 12px Manrope;
+  cursor: pointer;
+}
+
+.secondary-btn:hover {
+  background: #172c42;
+  color: #fff;
+}

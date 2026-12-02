@@ -72,19 +72,22 @@ exports.handler = async function (event) {
     }
   }
 
-  // Send request to AI provider
+  // Send request to AI provider (visitor aiConfig is used for this request only, never logged or stored)
+  const aiConfig = body.aiConfig && body.aiConfig.enabled === true ? body.aiConfig : null;
+
   try {
     const result = await aiLib.generateAiReply({
       prompt,
       conversationId,
       history,
       memories,
+      aiConfig,
     });
 
     let savedUserMsg = null;
     let savedAsstMsg = null;
 
-    // If conversation is tracked in DB, save the turn
+    // If conversation is tracked in DB, save only the conversation text (never aiConfig)
     if (conversationId && userId !== 'guest_session') {
       try {
         savedUserMsg = await db.addMessage(userId, conversationId, 'user', prompt);
@@ -99,16 +102,23 @@ exports.handler = async function (event) {
       reply: result.text,
       provider: result.provider,
       label: result.label,
+      keySource: result.keySource,
       userMessage: savedUserMsg,
       assistantMessage: savedAsstMsg,
     });
   } catch (err) {
+    if (err.validationError) {
+      return json(400, {
+        error: aiLib.sanitizeErrorMessage(err.message),
+      });
+    }
+
     if (err.setupRequired) {
       return json(503, {
         setup_required: true,
-        error: err.message,
+        error: aiLib.sanitizeErrorMessage(err.message),
         instructions:
-          'To enable real AI answers, add your AI provider credentials in Netlify Site Configuration → Environment Variables and redeploy.',
+          'Open Settings → AI Provider to use your own API key for this session, or configure provider environment variables in Netlify.',
       });
     }
 

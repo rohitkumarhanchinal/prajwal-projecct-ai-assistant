@@ -283,7 +283,9 @@ exports.handler = async function (event, context) {
         const history = (previousMessages || []).slice(-12);
         const memoryTexts = (memories || []).map(m => m.content);
 
-        // Generate AI reply
+        const aiConfig = body.aiConfig && body.aiConfig.enabled === true ? body.aiConfig : null;
+
+        // Generate AI reply (visitor aiConfig is used for this request only, never stored or logged)
         let aiResult;
         try {
           aiResult = await aiLib.generateAiReply({
@@ -291,23 +293,29 @@ exports.handler = async function (event, context) {
             conversationId: convId,
             history,
             memories: memoryTexts,
+            aiConfig,
           });
         } catch (err) {
-          console.error('[API] AI generation error:', err.message);
+          const safeMsg = aiLib.sanitizeErrorMessage(err.message);
+          console.error('[API] AI generation error:', safeMsg);
+          if (err.validationError) {
+            return json(400, { error: safeMsg });
+          }
           if (err.setupRequired) {
             return json(503, {
               setup_required: true,
-              error: err.message,
-              instructions: 'Add your AI credentials in Netlify Site Configuration → Environment Variables and redeploy.',
+              error: safeMsg,
+              instructions:
+                'Open Settings → AI Provider to use your own API key for this session, or configure provider environment variables in Netlify.',
             });
           }
           return json(502, {
-            error: err.message || 'AI service is temporarily unavailable.',
+            error: safeMsg || 'AI service is temporarily unavailable.',
             retryable: true,
           });
         }
 
-        // Save user message and assistant reply to DB
+        // Save user message and assistant reply to DB (never stores aiConfig)
         const userMsg = await db.addMessage(userId, convId, 'user', content.trim());
         const asstMsg = await db.addMessage(userId, convId, 'assistant', aiResult.text);
 
@@ -316,6 +324,7 @@ exports.handler = async function (event, context) {
           assistant: asstMsg,
           provider: aiResult.provider,
           label: aiResult.label,
+          keySource: aiResult.keySource,
         });
       }
     }

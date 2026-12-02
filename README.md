@@ -118,6 +118,18 @@ Configure **one** AI provider in Netlify (**Site configuration → Environment v
 
 ---
 
+## ⚙️ Settings → AI Provider ("Use my own API key")
+
+If no shared app key is configured in Netlify (or if a visitor prefers to use their own credentials), visitors can open **Settings → AI Provider** in the sidebar and enable **Use my own API key**:
+
+- **Supported Providers:** **OpenAI**, **Google Gemini**, and **Azure OpenAI** (with Endpoint, Deployment Name, and API Version).
+- **Memory-Only Handling:** The visitor's API key is masked in the input field and kept strictly in browser memory for the current session. It is **never** saved to `localStorage`, `sessionStorage`, or any database, and is cleared when the page closes or when the user clicks **Clear Key**.
+- **Serverless Proxy:** When the visitor sends a message, their key is sent over HTTPS to this site's Netlify function solely for that request, never logged or returned in responses/errors, and forwarded to the selected AI provider.
+- **Usage Responsibility:** Visitors using their own key are responsible for their provider's API usage charges.
+- **Shared App Key Priority:** When a shared key is configured in Netlify environment variables, it stays on the server (never exposed to the browser) and is used unless the visitor explicitly enables **Use my own API key**.
+
+---
+
 ## 🔒 Privacy, Authentication & Database Persistence
 
 ### 1. Cryptographic Security

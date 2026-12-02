@@ -22,6 +22,7 @@
       
       <div class="section-label">YOUR SPACE</div>
       <nav class="nav-item active"><span>◉</span> Assistant <b class="live-dot"></b></nav>
+      <button id="open-settings-btn" class="nav-item nav-btn" type="button"><span>⚙</span> Settings <small class="nav-pill" id="settings-key-pill">AI Provider</small></button>
       
       <div class="section-label history-label">RECENT CONVERSATIONS</div>
       <div id="history" class="history"></div>
@@ -54,8 +55,9 @@
           <div class="setup-icon">⚙️</div>
           <div class="setup-text">
             <strong>AI Provider Setup Required</strong>
-            <span>Configure <code>AZURE_OPENAI_*</code>, <code>GEMINI_API_KEY</code>, or <code>OPENAI_API_KEY</code> in Netlify Site Configuration → Environment Variables to enable real AI answers.</span>
+            <span>No shared app key is configured on the server. Open <strong>Settings → AI Provider</strong> to use your own API key for this session, or configure environment variables in Netlify.</span>
           </div>
+          <button id="banner-settings-btn" class="setup-action-btn" type="button">Open Settings</button>
           <button id="dismiss-setup" class="setup-close" title="Dismiss banner">✕</button>
         </div>
 
@@ -104,6 +106,85 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Settings Modal (AI Provider) -->
+  <div id="settings-modal" class="modal-overlay" hidden>
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h3>Settings · AI Provider</h3>
+        <button id="close-settings-modal" class="modal-close" aria-label="Close modal">✕</button>
+      </div>
+
+      <div class="settings-status-box">
+        <div class="settings-status-row">
+          <span class="settings-status-label">Shared App Key (Netlify Server)</span>
+          <span id="shared-key-status" class="status-badge">Checking…</span>
+        </div>
+        <small id="shared-key-detail" class="settings-status-detail">
+          Server environment keys stay on Netlify and are never exposed to visitors.
+        </small>
+      </div>
+
+      <form id="settings-form" class="auth-form">
+        <label class="toggle-row" for="use-custom-key-toggle">
+          <input type="checkbox" id="use-custom-key-toggle">
+          <span>
+            <strong>Use my own API key</strong>
+            <small>Override or supply your own provider key for this browser session only</small>
+          </span>
+        </label>
+
+        <div id="custom-key-fields" class="custom-key-fields" hidden>
+          <div class="form-group">
+            <label for="custom-provider">AI Provider</label>
+            <select id="custom-provider" class="form-select">
+              <option value="openai">OpenAI</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="azure_openai">Azure OpenAI</option>
+            </select>
+          </div>
+
+          <div id="azure-fields" class="provider-subfields" hidden>
+            <div class="form-group">
+              <label for="custom-azure-endpoint">Azure OpenAI Endpoint</label>
+              <input type="url" id="custom-azure-endpoint" autocomplete="off" placeholder="https://your-resource.openai.azure.com">
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="custom-azure-deployment">Deployment Name</label>
+                <input type="text" id="custom-azure-deployment" autocomplete="off" placeholder="e.g. gpt-4o-mini">
+              </div>
+              <div class="form-group">
+                <label for="custom-azure-version">API Version</label>
+                <input type="text" id="custom-azure-version" autocomplete="off" value="2024-08-01-preview" placeholder="2024-08-01-preview">
+              </div>
+            </div>
+          </div>
+
+          <div id="model-field" class="form-group">
+            <label for="custom-model">Model (optional)</label>
+            <input type="text" id="custom-model" autocomplete="off" placeholder="e.g. gpt-4o-mini or gemini-2.5-flash">
+          </div>
+
+          <div class="form-group">
+            <label for="custom-api-key">API Key (masked · memory-only)</label>
+            <input type="password" id="custom-api-key" autocomplete="off" spellcheck="false" placeholder="Paste your API key">
+          </div>
+
+          <div class="auth-notice">
+            🔒 <strong>Privacy &amp; Billing Notice:</strong> Your personal key is kept <strong>in memory only</strong> (never saved to localStorage, sessionStorage, or any database) and is cleared when you close this tab or clear the setting. When you chat, it is sent over HTTPS through this site's Netlify function to your selected AI provider. You are responsible for your provider's usage charges.
+          </div>
+        </div>
+
+        <div id="settings-error" class="auth-error-msg" hidden></div>
+
+        <div class="modal-actions-row">
+          <button type="button" id="clear-custom-key-btn" class="secondary-btn">Clear Key</button>
+          <button type="submit" id="save-settings-btn" class="modal-submit-btn">Save for This Session</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- Auth Modal (Register / Login) -->
