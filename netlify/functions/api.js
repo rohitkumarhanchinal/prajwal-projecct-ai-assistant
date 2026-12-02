@@ -62,7 +62,11 @@ exports.handler = async function (event, context) {
   const method = (event.httpMethod || 'GET').toUpperCase();
 
   try {
-    // ----------------- HEALTH -----------------
+    // ----------------- DEDICATED CHAT ROUTE -----------------
+    if (path === '/api/chat' && method === 'POST') {
+      const chatHandler = require('./chat').handler;
+      return await chatHandler(event, context);
+    }
     if (path === '/api/health' && method === 'GET') {
       const aiStatus = aiLib.getAiStatus();
       return json(200, {
@@ -280,9 +284,9 @@ exports.handler = async function (event, context) {
         const memoryTexts = (memories || []).map(m => m.content);
 
         // Generate AI reply
-        let replyText;
+        let aiResult;
         try {
-          replyText = await aiLib.generateAiReply({
+          aiResult = await aiLib.generateAiReply({
             prompt: content.trim(),
             conversationId: convId,
             history,
@@ -290,6 +294,13 @@ exports.handler = async function (event, context) {
           });
         } catch (err) {
           console.error('[API] AI generation error:', err.message);
+          if (err.setupRequired) {
+            return json(503, {
+              setup_required: true,
+              error: err.message,
+              instructions: 'Add your AI credentials in Netlify Site Configuration → Environment Variables and redeploy.',
+            });
+          }
           return json(502, {
             error: err.message || 'AI service is temporarily unavailable.',
             retryable: true,
@@ -298,11 +309,13 @@ exports.handler = async function (event, context) {
 
         // Save user message and assistant reply to DB
         const userMsg = await db.addMessage(userId, convId, 'user', content.trim());
-        const asstMsg = await db.addMessage(userId, convId, 'assistant', replyText);
+        const asstMsg = await db.addMessage(userId, convId, 'assistant', aiResult.text);
 
         return json(201, {
           user: userMsg,
           assistant: asstMsg,
+          provider: aiResult.provider,
+          label: aiResult.label,
         });
       }
     }

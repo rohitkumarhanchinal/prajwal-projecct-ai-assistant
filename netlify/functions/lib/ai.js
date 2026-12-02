@@ -7,7 +7,18 @@ const MAX_INPUT_LENGTH = 4000;
 const REQUEST_TIMEOUT_MS = 25000;
 
 /**
- * Perform an HTTP/HTTPS POST request with a timeout
+ * Mask sensitive values (like API keys) in URLs and error messages
+ */
+function sanitizeErrorMessage(msg) {
+  if (!msg || typeof msg !== 'string') return 'An unknown error occurred.';
+  return msg
+    .replace(/key=([^&\s]+)/gi, 'key=[REDACTED]')
+    .replace(/api-key:?\s*([^\s,]+)/gi, 'api-key: [REDACTED]')
+    .replace(/Bearer\s+([^\s,]+)/gi, 'Bearer [REDACTED]');
+}
+
+/**
+ * Perform an HTTP/HTTPS POST request with strict timeout and no secret leakage
  */
 function postJson(urlStr, payload, headers = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
@@ -15,7 +26,7 @@ function postJson(urlStr, payload, headers = {}, timeoutMs = REQUEST_TIMEOUT_MS)
     try {
       url = new URL(urlStr);
     } catch (err) {
-      return reject(new Error('Invalid URL: ' + err.message));
+      return reject(new Error('Invalid URL: ' + sanitizeErrorMessage(err.message)));
     }
 
     const isHttps = url.protocol === 'https:';
@@ -58,16 +69,125 @@ function postJson(urlStr, payload, headers = {}, timeoutMs = REQUEST_TIMEOUT_MS)
     });
 
     req.on('timeout', () => {
-      req.destroy(new Error(`AI service request timed out after ${Math.round(timeoutMs / 1000)} seconds.`));
+      req.destroy(new Error(`AI request timed out after ${Math.round(timeoutMs / 1000)}s.`));
     });
 
     req.on('error', err => {
-      reject(err);
+      reject(new Error(sanitizeErrorMessage(err.message)));
     });
 
     req.write(bodyStr);
     req.end();
   });
+}
+
+/**
+ * Determine active AI provider from environment variables
+ */
+function detectProvider() {
+  // 1. Azure OpenAI: requires endpoint, deployment name, and api key
+  const hasAzure = Boolean(
+    (process.env.AZURE_OPENAI_ENDPOINT || '').trim() ||
+    (process.env.AZURE_OPENAI_API_KEY || '').trim() ||
+    (process.env.AZURE_OPENAI_DEPLOYMENT_NAME || '').trim()
+  );
+  if (hasAzure) return 'azure_openai';
+
+  // 2. Google Gemini
+  const hasGemini = Boolean((process.env.GEMINI_API_KEY || '').trim());
+  if (hasGemini) return 'gemini';
+
+  // 3. OpenAI
+  const hasOpenAI = Boolean((process.env.OPENAI_API_KEY || '').trim());
+  if (hasOpenAI) return 'openai';
+
+  // 4. n8n
+  const hasN8N = Boolean((process.env.N8N_WEBHOOK_URL || '').trim());
+  if (hasN8N) return 'n8n';
+
+  return 'none';
+}
+
+/**
+ * Query Azure OpenAI
+ */
+async function queryAzureOpenAI(prompt, history = [], memories = []) {
+  const endpoint = (process.env.AZURE_OPENAI_ENDPOINT || '').trim().replace(/\/+$/, '');
+  const apiKey = (process.env.AZURE_OPENAI_API_KEY || '').trim();
+  const deploymentName = (process.env.AZURE_OPENAI_DEPLOYMENT_NAME || '').trim();
+  const apiVersion = (process.env.AZURE_OPENAI_API_VERSION || '2024-08-01-preview').trim();
+
+  // Validate all required Azure parameters
+  const missing = [];
+  if (!endpoint) missing.push('AZURE_OPENAI_ENDPOINT');
+  if (!apiKey) missing.push('AZURE_OPENAI_API_KEY');
+  if (!deploymentName) missing.push('AZURE_OPENAI_DEPLOYMENT_NAME');
+
+  if (missing.length > 0) {
+    throw new Error(
+      `Azure OpenAI configuration incomplete. Please set the following environment variables in Netlify: ${missing.join(', ')}.`
+    );
+  }
+
+  let memoryContext = '';
+  if (Array.isArray(memories) && memories.length > 0) {
+    memoryContext = '\n\nSaved user memories to keep in mind:\n' + memories.map(m => `- ${m}`).join('\n');
+  }
+
+  const systemMessage =
+    'You are J.A.R.V.I.S. (Just A Rather Very Intelligent System), a sophisticated, polite, and helpful AI assistant. ' +
+    'Provide thoughtful, accurate, and direct responses using standard markdown.' +
+    memoryContext;
+
+  const messages = [{ role: 'system', content: systemMessage }];
+
+  // Append recent turns
+  const recentTurns = (history || []).slice(-10);
+  for (const turn of recentTurns) {
+    if (turn.role && turn.content) {
+      messages.push({
+        role: turn.role === 'user' ? 'user' : 'assistant',
+        content: String(turn.content).slice(0, MAX_INPUT_LENGTH),
+      });
+    }
+  }
+
+  // Current prompt
+  messages.push({
+    role: 'user',
+    content: prompt.slice(0, MAX_INPUT_LENGTH),
+  });
+
+  const url = `${endpoint}/openai/deployments/${encodeURIComponent(deploymentName)}/chat/completions?api-version=${encodeURIComponent(apiVersion)}`;
+
+  const body = {
+    messages,
+    temperature: 0.7,
+    max_tokens: 2048,
+  };
+
+  const headers = {
+    'api-key': apiKey,
+  };
+
+  let res;
+  try {
+    res = await postJson(url, body, headers);
+  } catch (err) {
+    throw new Error(`Failed to reach Azure OpenAI: ${sanitizeErrorMessage(err.message)}`);
+  }
+
+  if (res.status >= 400) {
+    const errorMsg = res.data?.error?.message || `Azure OpenAI returned HTTP status ${res.status}`;
+    throw new Error(`Azure OpenAI Error: ${sanitizeErrorMessage(errorMsg)}`);
+  }
+
+  const replyText = res.data?.choices?.[0]?.message?.content;
+  if (!replyText || !replyText.trim()) {
+    throw new Error('Azure OpenAI returned an empty response. Please try again.');
+  }
+
+  return replyText.trim();
 }
 
 /**
@@ -81,21 +201,18 @@ async function queryGemini(prompt, history = [], memories = []) {
 
   const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
 
-  // Format memories context
   let memoryContext = '';
   if (Array.isArray(memories) && memories.length > 0) {
     memoryContext = '\n\nSaved user memories to keep in mind:\n' + memories.map(m => `- ${m}`).join('\n');
   }
 
   const systemPrompt =
-    'You are J.A.R.V.I.S. (Just A Rather Very Intelligent System), a sophisticated, polite, concise, and helpful personal AI assistant. ' +
-    'Provide thoughtful, accurate, and direct answers. Keep formatting clean with standard markdown.' +
+    'You are J.A.R.V.I.S. (Just A Rather Very Intelligent System), a sophisticated, polite, and helpful personal AI assistant. ' +
+    'Provide thoughtful, accurate, and direct answers using standard markdown.' +
     memoryContext;
 
-  // Format contents array for Gemini API
   const contents = [];
 
-  // Add recent history (up to last 10 messages)
   const recentTurns = (history || []).slice(-10);
   for (const turn of recentTurns) {
     if (turn.role && turn.content) {
@@ -106,7 +223,6 @@ async function queryGemini(prompt, history = [], memories = []) {
     }
   }
 
-  // Add current prompt
   contents.push({
     role: 'user',
     parts: [{ text: prompt.slice(0, MAX_INPUT_LENGTH) }],
@@ -129,23 +245,21 @@ async function queryGemini(prompt, history = [], memories = []) {
   try {
     res = await postJson(endpoint, body);
   } catch (err) {
-    throw new Error(`Failed to connect to Google Gemini API: ${err.message}`);
+    throw new Error(`Failed to reach Google Gemini API: ${sanitizeErrorMessage(err.message)}`);
   }
 
   if (res.status === 404 && model !== 'gemini-1.5-flash') {
-    // Attempt fallback to gemini-1.5-flash
     const fallbackEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
     try {
       res = await postJson(fallbackEndpoint, body);
     } catch (err) {
-      throw new Error(`Gemini fallback error: ${err.message}`);
+      throw new Error(`Gemini fallback error: ${sanitizeErrorMessage(err.message)}`);
     }
   }
 
   if (res.status >= 400) {
     const errorMsg = res.data?.error?.message || `Gemini API returned HTTP status ${res.status}`;
-    console.error('[AI] Gemini API error:', errorMsg);
-    throw new Error(`Gemini API Error: ${errorMsg}`);
+    throw new Error(`Gemini API Error: ${sanitizeErrorMessage(errorMsg)}`);
   }
 
   const candidate = res.data?.candidates?.[0];
@@ -158,12 +272,76 @@ async function queryGemini(prompt, history = [], memories = []) {
 }
 
 /**
+ * Query standard OpenAI API
+ */
+async function queryOpenAI(prompt, history = [], memories = []) {
+  const apiKey = (process.env.OPENAI_API_KEY || '').trim();
+  if (!apiKey) {
+    throw new Error('OPENAI_API_KEY environment variable is not configured.');
+  }
+
+  const model = (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim();
+
+  let memoryContext = '';
+  if (Array.isArray(memories) && memories.length > 0) {
+    memoryContext = '\n\nSaved user memories to keep in mind:\n' + memories.map(m => `- ${m}`).join('\n');
+  }
+
+  const systemMessage =
+    'You are J.A.R.V.I.S., a sophisticated, polite, and helpful AI assistant. ' +
+    'Provide thoughtful, accurate, and direct answers using clean markdown.' +
+    memoryContext;
+
+  const messages = [{ role: 'system', content: systemMessage }];
+
+  const recentTurns = (history || []).slice(-10);
+  for (const turn of recentTurns) {
+    if (turn.role && turn.content) {
+      messages.push({
+        role: turn.role === 'user' ? 'user' : 'assistant',
+        content: String(turn.content).slice(0, MAX_INPUT_LENGTH),
+      });
+    }
+  }
+
+  messages.push({
+    role: 'user',
+    content: prompt.slice(0, MAX_INPUT_LENGTH),
+  });
+
+  const url = 'https://api.openai.com/v1/chat/completions';
+  const body = {
+    model,
+    messages,
+    temperature: 0.7,
+    max_tokens: 2048,
+  };
+
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+  };
+
+  const res = await postJson(url, body, headers);
+  if (res.status >= 400) {
+    const errorMsg = res.data?.error?.message || `OpenAI returned HTTP status ${res.status}`;
+    throw new Error(`OpenAI Error: ${sanitizeErrorMessage(errorMsg)}`);
+  }
+
+  const replyText = res.data?.choices?.[0]?.message?.content;
+  if (!replyText || !replyText.trim()) {
+    throw new Error('OpenAI returned an empty response. Please try again.');
+  }
+
+  return replyText.trim();
+}
+
+/**
  * Query n8n Webhook workflow
  */
 async function queryN8N(prompt, conversationId, history = [], memories = []) {
   const webhookUrl = (process.env.N8N_WEBHOOK_URL || '').trim();
   if (!webhookUrl) {
-    throw new Error('N8N_WEBHOOK_URL is not set.');
+    throw new Error('N8N_WEBHOOK_URL is not configured.');
   }
 
   const payload = {
@@ -207,50 +385,9 @@ async function queryN8N(prompt, conversationId, history = [], memories = []) {
 }
 
 /**
- * Offline / Setup state fallback reply
- */
-function getSetupReply(prompt) {
-  const low = prompt.trim().toLowerCase();
-
-  if (low.includes('hello') || low.includes('hi jarvis') || low.includes('hey jarvis')) {
-    return (
-      "Hello! I am JARVIS, your personal intelligence assistant.\n\n" +
-      "⚠️ **Setup Note:** I am currently running in **Setup Mode** because no AI API key has been added yet. " +
-      "I can still perform calculations, search the web, fetch weather, and store your private notes and memories.\n\n" +
-      "To unlock full conversational intelligence, add `GEMINI_API_KEY` to your Netlify site settings (Site configuration → Environment variables) and trigger a redeploy!"
-    );
-  }
-
-  if (low.includes('who are you') || low.includes('what can you do') || low.includes('help')) {
-    return (
-      "I am **J.A.R.V.I.S.** (Just A Rather Very Intelligent System).\n\n" +
-      "**Current Capabilities:**\n" +
-      "- 💬 **Private Chat & History:** Per-user isolated conversations\n" +
-      "- 🎤 **Voice Assistant:** Real-time speech recognition and text-to-speech\n" +
-      "- ⌕ **Web Search:** Instant topic and reference lookup\n" +
-      "- ☼ **Live Weather:** Global weather forecasts\n" +
-      "- ＋ **Calculator:** Safe mathematical computation\n" +
-      "- ♡ **Personal Memory:** Secure, private notes stored per user\n" +
-      "- 🌐 **Netlify Web Deployment:** Shareable live web app with friends\n\n" +
-      "*(To enable unlimited AI answers, set `GEMINI_API_KEY` in Netlify Environment Variables.)*"
-    );
-  }
-
-  return (
-    `I received your message: *"${prompt}"*\n\n` +
-    "⚙️ **AI Provider Required for Full Answers:**\n" +
-    "This JARVIS web app needs an AI provider configured in Netlify to generate dynamic answers.\n\n" +
-    "**Quick Setup Steps:**\n" +
-    "1. Get a free API key from [Google AI Studio](https://aistudio.google.com/)\n" +
-    "2. In your Netlify Dashboard, navigate to **Site configuration → Environment variables**\n" +
-    "3. Add a new variable: `GEMINI_API_KEY` = your API key\n" +
-    "4. Trigger a **Deploy site**\n\n" +
-    "Once deployed, JARVIS will intelligently answer any question!"
-  );
-}
-
-/**
  * Unified generation entrypoint
+ * Does NOT return hard-coded or simulated answers.
+ * If credentials are missing, throws a clear setup error describing required environment variables.
  */
 async function generateAiReply({ prompt, conversationId, history = [], memories = [] }) {
   if (!prompt || typeof prompt !== 'string') {
@@ -262,41 +399,91 @@ async function generateAiReply({ prompt, conversationId, history = [], memories 
     throw new Error('Message cannot be empty.');
   }
   if (cleanPrompt.length > MAX_INPUT_LENGTH) {
-    throw new Error(`Message is too long. Maximum allowed length is ${MAX_INPUT_LENGTH} characters.`);
+    throw new Error(`Message exceeds maximum limit of ${MAX_INPUT_LENGTH} characters.`);
   }
 
-  const hasGemini = Boolean((process.env.GEMINI_API_KEY || '').trim());
-  const hasN8N = Boolean((process.env.N8N_WEBHOOK_URL || '').trim());
+  const provider = detectProvider();
 
-  if (hasGemini) {
-    return await queryGemini(cleanPrompt, history, memories);
+  if (provider === 'azure_openai') {
+    return {
+      text: await queryAzureOpenAI(cleanPrompt, history, memories),
+      provider: 'azure_openai',
+      label: 'AZURE OPENAI',
+    };
   }
 
-  if (hasN8N) {
-    return await queryN8N(cleanPrompt, conversationId, history, memories);
+  if (provider === 'gemini') {
+    return {
+      text: await queryGemini(cleanPrompt, history, memories),
+      provider: 'gemini',
+      label: 'GOOGLE GEMINI',
+    };
   }
 
-  // No provider configured -> graceful setup fallback
-  return getSetupReply(cleanPrompt);
+  if (provider === 'openai') {
+    return {
+      text: await queryOpenAI(cleanPrompt, history, memories),
+      provider: 'openai',
+      label: 'OPENAI',
+    };
+  }
+
+  if (provider === 'n8n') {
+    return {
+      text: await queryN8N(cleanPrompt, conversationId, history, memories),
+      provider: 'n8n',
+      label: 'N8N WORKFLOW',
+    };
+  }
+
+  // No provider configured: reject with clear setup instructions (no simulated fake answers)
+  const setupError = new Error(
+    'AI Provider Setup Required: No AI provider credentials configured in Netlify. ' +
+    'Please set AZURE_OPENAI_API_KEY (with AZURE_OPENAI_ENDPOINT & AZURE_OPENAI_DEPLOYMENT_NAME), ' +
+    'or GEMINI_API_KEY in Netlify Site Configuration → Environment Variables, then redeploy.'
+  );
+  setupError.setupRequired = true;
+  setupError.statusCode = 503;
+  throw setupError;
 }
 
 /**
  * Report current AI configuration status
  */
 function getAiStatus() {
-  const hasGemini = Boolean((process.env.GEMINI_API_KEY || '').trim());
-  const hasN8N = Boolean((process.env.N8N_WEBHOOK_URL || '').trim());
+  const provider = detectProvider();
 
-  if (hasGemini) {
+  if (provider === 'azure_openai') {
+    const deployment = process.env.AZURE_OPENAI_DEPLOYMENT_NAME || 'Not specified';
     return {
       configured: true,
-      provider: 'gemini',
-      label: 'GEMINI AI',
-      model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+      provider: 'azure_openai',
+      label: `AZURE OPENAI (${deployment})`,
+      deployment,
     };
   }
 
-  if (hasN8N) {
+  if (provider === 'gemini') {
+    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+    return {
+      configured: true,
+      provider: 'gemini',
+      label: `GEMINI (${model})`,
+      model,
+    };
+  }
+
+  if (provider === 'openai') {
+    const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+    return {
+      configured: true,
+      provider: 'openai',
+      label: `OPENAI (${model})`,
+      model,
+    };
+  }
+
+  if (provider === 'n8n') {
     return {
       configured: true,
       provider: 'n8n',
@@ -307,13 +494,17 @@ function getAiStatus() {
   return {
     configured: false,
     provider: 'none',
-    label: 'SETUP MODE',
-    setupInstructions: 'Add GEMINI_API_KEY to your Netlify Environment Variables to activate live AI answers.',
+    label: 'SETUP REQUIRED',
+    setupInstructions:
+      'Configure AI credentials in Netlify Site Configuration → Environment Variables. ' +
+      'Supported: Azure OpenAI (AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY, AZURE_OPENAI_DEPLOYMENT_NAME) or Google Gemini (GEMINI_API_KEY).',
   };
 }
 
 module.exports = {
   generateAiReply,
   getAiStatus,
+  detectProvider,
+  sanitizeErrorMessage,
   MAX_INPUT_LENGTH,
 };
