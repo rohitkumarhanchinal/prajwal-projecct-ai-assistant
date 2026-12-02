@@ -45,9 +45,8 @@ describe('Per-User Access Control & Data Isolation', () => {
     assert.equal(convA.status, 201);
     const convAId = convA.body.id;
 
-    // 4. User A posts a message
-    const msgA = await callApi(`/api/conversations/${convAId}/messages`, 'POST', { content: 'Secret project notes' }, tokenA);
-    assert.equal(msgA.status, 201);
+    // 4. User A stores a message in their conversation
+    await db.addMessage(regA.body.user.id, convAId, 'user', 'Secret project notes');
 
     // 5. User B lists conversations -> should NOT see User A's conversation
     const listB = await callApi('/api/conversations', 'GET', null, tokenB);

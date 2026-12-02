@@ -24,6 +24,12 @@
   to = "/.netlify/functions/tools"
   status = 200
 
+# Route dedicated AI chat endpoint
+[[redirects]]
+  from = "/api/chat"
+  to = "/.netlify/functions/chat"
+  status = 200
+
 # Route general API endpoints
 [[redirects]]
   from = "/api/*"

@@ -49,12 +49,12 @@
       </header>
 
       <section class="content">
-        <!-- Setup Guide Banner (Shown when AI provider is in setup mode) -->
+        <!-- Setup Guide Banner (Shown when AI provider is not configured) -->
         <div id="setup-banner" class="setup-banner" hidden>
           <div class="setup-icon">⚙️</div>
           <div class="setup-text">
-            <strong>JARVIS is running in Setup Mode</strong>
-            <span>To enable full AI intelligence, add <code>GEMINI_API_KEY</code> in Netlify Site Configuration → Environment Variables.</span>
+            <strong>AI Provider Setup Required</strong>
+            <span>Configure <code>AZURE_OPENAI_*</code>, <code>GEMINI_API_KEY</code>, or <code>OPENAI_API_KEY</code> in Netlify Site Configuration → Environment Variables to enable real AI answers.</span>
           </div>
           <button id="dismiss-setup" class="setup-close" title="Dismiss banner">✕</button>
         </div>

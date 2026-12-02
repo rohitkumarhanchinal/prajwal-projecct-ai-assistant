@@ -98,13 +98,22 @@ Once deployed, your live `*.netlify.app` URL is ready to share with friends!
 
 ## 🔑 Environment Variables Reference
 
+Configure **one** AI provider in Netlify (**Site configuration → Environment variables**). Do not expose any secret key in frontend code.
+
+### AI Provider Options
+
+| Provider | Required Variables | Optional Variables |
+| :--- | :--- | :--- |
+| **Azure OpenAI** | `AZURE_OPENAI_ENDPOINT`<br>`AZURE_OPENAI_API_KEY`<br>`AZURE_OPENAI_DEPLOYMENT_NAME` | `AZURE_OPENAI_API_VERSION` *(defaults to `2024-08-01-preview`)* |
+| **Google Gemini** | `GEMINI_API_KEY` | `GEMINI_MODEL` *(defaults to `gemini-2.5-flash`, fallback `gemini-1.5-flash`)* |
+| **OpenAI** | `OPENAI_API_KEY` | `OPENAI_MODEL` *(defaults to `gpt-4o-mini`)* |
+| **n8n Webhook** | `N8N_WEBHOOK_URL` | `N8N_WEBHOOK_SECRET` *(sent as `X-Jarvis-Token` header)* |
+
+### Security & Runtime Variables
+
 | Variable Name | Required | Default | Description |
 | :--- | :---: | :---: | :--- |
-| `GEMINI_API_KEY` | Recommended | None | Google AI Studio API key for real-time model answers. |
-| `GEMINI_MODEL` | Optional | `gemini-2.5-flash` | Gemini model name. Automatically falls back to `gemini-1.5-flash` if unavailable. |
-| `JWT_SECRET` | Recommended | Auto-generated dev secret | Secret string used to sign HMAC-SHA256 user authentication tokens. |
-| `N8N_WEBHOOK_URL` | Optional | None | URL of an external n8n workflow if you prefer routing AI via n8n. |
-| `N8N_WEBHOOK_SECRET` | Optional | None | Shared secret token passed in `X-Jarvis-Token` header. |
+| `JWT_SECRET` | Recommended | Dev fallback | Random 32+ character secret used to sign HMAC-SHA256 user session tokens. |
 | `PORT` | Optional | `5000` | Port used when running local development server (`server.js`). |
 
 ---

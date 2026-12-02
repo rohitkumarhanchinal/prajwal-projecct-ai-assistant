@@ -702,20 +702,15 @@ if (dismissSetupBtn) {
     // Check backend health & AI provider status
     const health = await api('/api/health');
 
-    if (health.assistant_mode === 'gemini') {
-      modeLabel.textContent = 'GEMINI AI';
+    if (health.ai_configured) {
+      modeLabel.textContent = health.ai_label || health.assistant_mode.toUpperCase();
       statusDot.className = '';
-      modeNote.textContent = 'Powered by Google Gemini · Private per-user chat history';
-      setupBanner.hidden = true;
-    } else if (health.assistant_mode === 'n8n') {
-      modeLabel.textContent = 'N8N WORKFLOW';
-      statusDot.className = '';
-      modeNote.textContent = 'Connected via n8n workflow · Private per-user chat history';
+      modeNote.textContent = `Powered by ${health.ai_label || health.assistant_mode} · Private per-user chat history`;
       setupBanner.hidden = true;
     } else {
-      modeLabel.textContent = 'SETUP MODE';
+      modeLabel.textContent = 'SETUP REQUIRED';
       statusDot.className = 'status-amber';
-      modeNote.textContent = 'Setup mode · Add GEMINI_API_KEY in Netlify to enable full AI answers';
+      modeNote.textContent = 'Setup required · Add AI provider credentials in Netlify Environment Variables';
       setupBanner.hidden = false;
     }
 

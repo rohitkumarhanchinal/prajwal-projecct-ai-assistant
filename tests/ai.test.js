@@ -1,47 +1,84 @@
 'use strict';
 
-const { describe, it } = require('node:test');
+const { describe, it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const ai = require('../netlify/functions/lib/ai');
 
 describe('AI Provider & Setup Handling', () => {
-  it('reports setup mode when no API keys are configured', () => {
-    const originalGeminiKey = process.env.GEMINI_API_KEY;
-    const originalN8nUrl = process.env.N8N_WEBHOOK_URL;
-    delete process.env.GEMINI_API_KEY;
-    delete process.env.N8N_WEBHOOK_URL;
+  const envBackup = {};
+  const keysToManage = [
+    'AZURE_OPENAI_ENDPOINT',
+    'AZURE_OPENAI_API_KEY',
+    'AZURE_OPENAI_DEPLOYMENT_NAME',
+    'AZURE_OPENAI_API_VERSION',
+    'GEMINI_API_KEY',
+    'GEMINI_MODEL',
+    'OPENAI_API_KEY',
+    'N8N_WEBHOOK_URL',
+  ];
 
-    try {
-      const status = ai.getAiStatus();
-      assert.equal(status.configured, false);
-      assert.equal(status.provider, 'none');
-      assert.equal(status.label, 'SETUP MODE');
-      assert.ok(status.setupInstructions.includes('GEMINI_API_KEY'));
-    } finally {
-      if (originalGeminiKey) process.env.GEMINI_API_KEY = originalGeminiKey;
-      if (originalN8nUrl) process.env.N8N_WEBHOOK_URL = originalN8nUrl;
+  beforeEach(() => {
+    for (const k of keysToManage) {
+      envBackup[k] = process.env[k];
+      delete process.env[k];
     }
   });
 
-  it('provides an intelligent and helpful setup reply in offline/setup mode', async () => {
-    delete process.env.GEMINI_API_KEY;
-    delete process.env.N8N_WEBHOOK_URL;
+  afterEach(() => {
+    for (const k of keysToManage) {
+      if (envBackup[k] !== undefined) {
+        process.env[k] = envBackup[k];
+      } else {
+        delete process.env[k];
+      }
+    }
+  });
 
-    // Greeting
-    const greetingReply = await ai.generateAiReply({ prompt: 'Hello JARVIS' });
-    assert.match(greetingReply, /JARVIS/i);
-    assert.match(greetingReply, /Setup Mode/i);
+  it('reports SETUP REQUIRED when no AI provider credentials are configured', () => {
+    const status = ai.getAiStatus();
+    assert.equal(status.configured, false);
+    assert.equal(status.provider, 'none');
+    assert.equal(status.label, 'SETUP REQUIRED');
+    assert.ok(status.setupInstructions.includes('AZURE_OPENAI_ENDPOINT'));
+    assert.ok(status.setupInstructions.includes('GEMINI_API_KEY'));
+  });
 
-    // Capabilities inquiry
-    const helpReply = await ai.generateAiReply({ prompt: 'What can you do?' });
-    assert.match(helpReply, /Current Capabilities/i);
-    assert.match(helpReply, /Voice Assistant/i);
-    assert.match(helpReply, /Web Search/i);
+  it('throws a 503 setupRequired error instead of returning simulated answers when unconfigured', async () => {
+    await assert.rejects(
+      async () => {
+        await ai.generateAiReply({ prompt: 'Hello JARVIS' });
+      },
+      err => {
+        assert.equal(err.setupRequired, true);
+        assert.equal(err.statusCode, 503);
+        assert.match(err.message, /AI Provider Setup Required/i);
+        return true;
+      }
+    );
+  });
 
-    // General question setup guide
-    const setupGuide = await ai.generateAiReply({ prompt: 'Explain quantum entanglement' });
-    assert.match(setupGuide, /AI Provider Required/i);
-    assert.match(setupGuide, /Google AI Studio/i);
-    assert.match(setupGuide, /GEMINI_API_KEY/i);
+  it('detects Azure OpenAI when Azure env vars are present and validates missing fields', async () => {
+    process.env.AZURE_OPENAI_API_KEY = 'placeholder-key';
+    assert.equal(ai.detectProvider(), 'azure_openai');
+
+    await assert.rejects(
+      async () => {
+        await ai.generateAiReply({ prompt: 'Test Azure' });
+      },
+      err => {
+        assert.match(err.message, /AZURE_OPENAI_ENDPOINT/);
+        assert.match(err.message, /AZURE_OPENAI_DEPLOYMENT_NAME/);
+        return true;
+      }
+    );
+  });
+
+  it('sanitizes secret keys from error messages', () => {
+    const raw = 'Request failed for https://example.com?key=SECRET123 with api-key: MYSECRET and Bearer TOK456';
+    const sanitized = ai.sanitizeErrorMessage(raw);
+    assert.equal(sanitized.includes('SECRET123'), false);
+    assert.equal(sanitized.includes('MYSECRET'), false);
+    assert.equal(sanitized.includes('TOK456'), false);
+    assert.ok(sanitized.includes('[REDACTED]'));
   });
 });
